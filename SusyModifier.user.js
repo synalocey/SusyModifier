@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name          Susy Modifier
-// @version       6.11.25
+// @version       6.11.30
 // @namespace     https://github.com/synalocey/SusyModifier
 // @description   Susy Modifier
 // @author        SKDAY
@@ -11,8 +11,6 @@
 // @match         *://*.mdpi.cn/*
 // @match         *://redmine.mdpi.cn/*
 // @match         *://*.scopus.com/*
-// @match         *://www.scilit.net/*
-// @match         *://admin.scilit.net/articles*
 // @match         *://*.google.com/*
 // @match         *://*.google.com.hk/*
 // @match         *://*.google.co.uk/*
@@ -34,7 +32,6 @@
 // @match         *://*.google.com.tw/*
 // @match         *://*.google.co.id/*
 // @match         *://*.google.com.my/*
-// @match         *://i.mdpi.cn/team/dinner*
 // @match         *://forms.office.com/*
 // @match         *://forms.cloud.microsoft/*
 // @match         https://login.microsoftonline.com/*
@@ -75,13 +72,13 @@
 // @connect       mdpi.cn
 // @connect       i.mdpi.cn
 // @connect       login.microsoftonline.com
+// @connect       mdpipublishing-my.sharepoint.com
 // @connect       titlecaseconverter.com
 // @connect       google.com
 // @connect       scholar.google.com
 // @connect       scopus.com
 // @connect       webofknowledge.com
 // @connect       skday.com
-// @connect       pubpeer.com
 // @connect       script.google.com
 // @connect       script.googleusercontent.com
 // @run-at        document-idle
@@ -167,7 +164,7 @@ const SK_COUNTRY_ZONES = new Map([
             'Cfp_checker': { 'label': 'Toolkit for CfP Checker', 'labelPos': 'right', 'type': 'checkbox', 'default': false },
             'GE_TemplateID': {
                 'section': [], 'label': '默认 GE Invitation Template', 'type': 'select', 'labelPos': 'left', 'options':
-                ['Guest Editor-Invite with Responsibility', 'Guest Editor-Invite with Benefits', 'Guest Editor-One Free Paper for GE team', 'Guest Editor-Why a Special Issue', 'Guest Editor-Optional', 'Guest Editor – Invite with Responsibilities and Benefits',
+                ['Guest Editor-Invite with Responsibility', 'Guest Editor-Invite with Benefits', 'Guest Editor-One Free Paper for GE Team', 'Guest Editor-Why a Special Issue', 'Guest Editor-Optional', 'Guest Editor – Invite with Responsibilities and Benefits',
                  '*Guest Editor - SI Mentor Program'], default: 'Guest Editor-Invite with Responsibility'
             },
             'GE_TemplateS1': { 'label': 'Replace Subject From', 'labelPos': 'left', 'type': 'textarea', 'default': "[Regex]^.*Mathematics.*Guest Editor" },
@@ -178,13 +175,10 @@ const SK_COUNTRY_ZONES = new Map([
                 'section': [], 'label': '默认 GE Reminder Template', 'type': 'select', 'labelPos': 'left', 'options':
                 ['Reminder (GE Responsibility)', 'Reminder (Video Call)', 'Reminder (General)', 'Reminder (With Benefits)'], default: 'Reminder (GE Responsibility)'
             },
-            'GE_ReminderS1': { 'label': 'Replace Subject From', 'labelPos': 'left', 'type': 'textarea', 'default': "" },
+            'GE_ReminderS1': { 'label': 'Replace Subject From', 'labelPos': 'left', 'type': 'textarea', 'default': "(Disabled)[Regex]^\\[[^\\]]+\\]\\s*(?:\\([^)]*\\)\\s*)?Special Issue" },
             'GE_ReminderS2': {
-                'label': 'To', 'labelPos': 'left', 'type': 'textarea', 'default': `function () {\n  const subject = $('#mailSubject').val() || '';\n`
-                + `  const name = $('#mailBody').val().split('\\n')[0].replace(/^Dear\\s+|,\\s*$/g, '');\n`
-                + `  const journal = (subject.match(/\\[([^\\]]+)\\]/) || [,''])[1];\n`
-                + `  let info = (subject.match(/\\s*\\(IF:[^)]+\\)/i) || [''])[0];\n`
-                + `  if (journal === 'Mathematics') info = info ? info.replace(')', ', JCR Q1)') : '';\n`
+                'label': 'To', 'labelPos': 'left', 'type': 'textarea', 'default': `function () {\n  const subject = $('#mailSubject').val() || '';\n  const name = $('#mailBody').val().split('\\n')[0].replace(/^Dear\\s+|,\\s*$/g, '');\n`
+                + `  const journal = (subject.match(/\\[([^\\]]+)\\]/) || [,''])[1];\n  let info = (subject.match(/\\(IF:[^)]+\\)/i) || [''])[0];\n  if (info) info = ' ' + (journal === 'Mathematics' ? info.replace(')', ', JCR Q1)') : info);\n`
                 + `  return \`Guest Editor Invitation for \${name}: [\${journal}]\${info} The Special Issue\`;\n}`
             },
             'GE_ReminderB1': { 'label': 'Replace Body From', 'labelPos': 'left', 'type': 'textarea', 'default': "" },
@@ -192,9 +186,9 @@ const SK_COUNTRY_ZONES = new Map([
             'GE_ReminderPrefix': { 'type': 'hidden', 'default': 'Follow Up: ' },
             'GE_CancelID': {
                 'section': [], 'label': '默认 GE Cancel Template', 'type': 'select', 'labelPos': 'left', 'options':
-                ['Guest Editor Invitation – Cancel Invitation', 'Guest Editor Invitation – Cancel Invitation (Declined the Invitation via Email)', 'Guest Editor Invitation-Cancel Invitation (paper invitation – free of charge)-manually',
-                 'Guest Editor Invitation-Cancel Invitation (paper invitation with full APC)-manually'],
-                default: 'Guest Editor Invitation-Cancel Invitation (paper invitation – free of charge)-manually'
+                ['Guest Editor Invitation – Cancel Invitation', 'Guest Editor Invitation – Cancel Invitation (Declined the Invitation via Email)', 'Guest Editor Invitation-Cancel Invitation (Paper Invitation – Free of Charge)-Manually',
+                 'Guest Editor Invitation-Cancel Invitation (Paper Invitation with Full APC)-Manually'],
+                default: 'Guest Editor Invitation-Cancel Invitation (Paper Invitation – Free of Charge)-Manually'
             },
             'GE_CancelS1': { 'label': 'Replace Subject From', 'labelPos': 'left', 'type': 'textarea', 'default': "" },
             'GE_CancelS2': { 'label': 'To', 'labelPos': 'left', 'type': 'textarea', 'default': "" },
@@ -207,7 +201,7 @@ const SK_COUNTRY_ZONES = new Map([
             'EB_TemplateB2': { 'label': 'To', 'labelPos': 'left', 'type': 'textarea', 'default': "" },
             'EB_ReminderID': {
                 'section': [], 'label': '默认 EB Reminder Template', 'type': 'select', 'labelPos': 'left', 'options': ['Reminder (Responsibilities and Benefits)', 'Reminder (General)', 'Reminder (Numerous Benefits)'],
-                default: 'Reminder(Responsibilities and Benefits)'
+                default: 'Reminder (Responsibilities and Benefits)'
             },
             'EB_ReminderS1': { 'label': 'Replace Subject From', 'labelPos': 'left', 'type': 'textarea', 'default': "[Regex]^Invitation" },
             'EB_ReminderS2': { 'label': 'To', 'labelPos': 'left', 'type': 'textarea', 'default': "[Mathematics] Invitation" },
@@ -576,11 +570,11 @@ function onInit() {
     const isBlacklisted = blacklist.some(name => $("#topmenu span:contains('@mdpi.com')").text().toLowerCase().includes(name));
 
     if (isBlacklisted) {
-        $(`<li><a style='color:red' onclick='alert(\"Access denied.\");'>!</a></li>`).insertAfter($("#topmenu>ul>li>a[href='https://www.mdpi.com/about']").parent())
+        $(`<li><a style='color:red' onclick='alert(\"Access denied.\");'>!</a></li>`).insertAfter($("#topmenu>ul>li").has("a[href='https://www.mdpi.com/about']").first())
         return false;
     }
     else if ((Date.now() - date_v) / 86400000 > 75) {
-        $(`<li><a style='color:pink' onclick='alert(\"Please update.\");'>!!! Outdated !!!</a></li>`).insertAfter($("#topmenu>ul>li>a[href='https://www.mdpi.com/about']").parent())
+        $(`<li><a style='color:pink' onclick='alert(\"Please update.\");'>!!! Outdated !!!</a></li>`).insertAfter($("#topmenu>ul>li").has("a[href='https://www.mdpi.com/about']").first())
         return false;
     }
     else {
@@ -663,7 +657,7 @@ function onInit() {
     //susy侧边栏的按钮🔎
     if (window.location.href.indexOf("susy.mdpi.com/") > -1 && GM_config.get('Interface_sidebar') && $('#leftcol').length) {
         try {
-            $('#leftcol').addClass('sk-susy-sidebar');
+            $('[id="leftcol"]').addClass('sk-susy-sidebar');
             $("body").append(`<div id='si_search' role='dialog' style='display: none; position: fixed; height: auto; width: 500px; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 101; background-color: #F5F5F5; box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
             border-radius: 5px; overflow: hidden;'><div id='si_search_header' style='background-color: #616161; color: white; padding: 10px 15px; font-size: 15px; border-top-left-radius: 5px; border-top-right-radius: 5px; cursor: move;'><span>Quick Search</span>
             <button type='button' onclick='document.getElementById("si_search").style.display="none"' style='float: right; border: none; background-color: transparent; color: white; font-size: 20px; cursor: pointer;'>&times;</button></div>
@@ -722,14 +716,13 @@ function onInit() {
             if (S_J > 0) {
                 $(".menu [href='/user/assigned/status/ongoing']").after("<div style='float:right;'><a href='/user/managing/status/production?form[journal_id]=" + S_J +
                     "&sort_field=submission_manuscript_state.last_action&sort=DESC'>📙</a> <a href='/user/managing/status/published?form[journal_id]=" + S_J + "&sort_field=submission_manuscript_state.publish_date&sort=DESC'>📗</a></div>");
-                $(".menu [href='/user/managing/status/submitted']").after("<div style='float:right;'><a id='owner' href='#'>👑</a></div>");
+                $(".menu [href='/user/managing/status/submitted']").after("<div style='float:right;'><a class='sk_owner' href='#'>👑</a></div>");
                 $(".menu [href='/voucher/application/list']").attr("href", "/voucher/application/list/my_journal?form[journal_id]=" + S_J);
                 $(".menu [href='/user/manage/award_request']").attr("href", "/user/manage/award_request?form[journal_id]=" + S_J);
                 $(".menu [href='/user/manage/awards_item']").attr("href", "/user/manage/awards_item?form[journal_id]=" + S_J);
                 $(".menu [href='/si/proposal/list']").attr("href", "/si/proposal/list?form[journal_id]=" + S_J);
                 $(".menu [href='/list/list_volunteer_reviewers']").attr("href", "/list/list_volunteer_reviewers?form[journal_id]=" + S_J);
                 $(".menu [href='/topic/proposal/list']").attr("href", "/topic/proposal/list?form[journal_id]=" + S_J);
-                $(".menu [href='/user/conference/list']").attr("href", "/user/conference/list?form[subject_id]=4");
                 $(".menu [href='/user/manuscript/list/owner']").attr("href", '/user/manuscript/list/owner/my_journal');
                 $(".menu [href='/user/manuscript/special_approval_list']").attr("href", '/user/manuscript/special_approval_list/my_journal');
                 $(".menu [href='/user/issues/list']").after(" <a href='/user/issues/list/progress?form[journal_id]=" + S_J + "'>[J]</a> <a href='/user/public_forum/list?form[journal_id]=" + S_J + "'>[P]</a>");
@@ -740,20 +733,20 @@ function onInit() {
             $(".menu [href='/special_issue_pending/list']").text("Manage").attr("href", "/special_issue_pending/list/online?sort_field=special_issue_pending.publish_date&sort=DESC&page_limit=100")
             $(".menu [href='/submission/topic/list']").after(" <a href='/user/topic/status/submitted'>📝</a>");
             $(".menu [href='/submission/topic/list']").attr("href", "/submission/topic/list/online");
-            $(".menu [href='/user/manuscript/approval/manage']").attr("href", "/user/manuscript/special_approval_list/my_journal");
             $(".menu [href='/planned_paper/my/list']").after("<div style='float:right;'><a href='/planned_paper/my/list?form[submission_topic_id]=-1&form[special_issue_id]=-1'>🗞️</a></div>");
             $(".menu [href='/user/ebm-new/management']").after(`<div style='float:right;'><a onclick='$("#si_search").toggle();'>🔎</a> </div> `);
 
-            $(".menu [href='/manuscript/quality/check/list']").after(`<div style='float:right;'><a id='sf_b'><img src='${icon_webs}'></a></div>`); $("#sf_b").on("click", skOpenUrls)
+            $(".menu [href='/manuscript/quality/check/list']").after(`<div style='float:right;'><a class='sk_sf_b'><img src='${icon_webs}'></a></div>`); $(".sk_sf_b").on("click", skOpenUrls)
 
             $(".menu [href='/user/managing/status/submitted']").attr("href", "/user/managing/status/submitted?form[journal_id]=" + S_J);
             $(".menu [href='/manuscript/quality/check/list']").attr("href", '/manuscript/quality/check/list?form[journal_id]=' + S_J);
-            $("#owner").click(function () {
+            $(".sk_owner").on("click", function (e) {
+                e.preventDefault();
                 let p = $("a[href='/user/super/status/ongoing']").length ? "super" : "managing";
                 $.getJSON("/user/ajax/search_manuscript_owner?term=" + $("#topmenu span:contains('@mdpi.com')").text(), d => { location.href = `/user/${p}/status/submitted?form[owner_id][]=${d[0].value}`; });
             });
             if (GM_config.get('Assign_Assistant')) { //派稿助手
-                $(".menu [href*='/list/list_volunteer_reviewers']").after(`<div style='float:right;'><a id='sk_susie'><img src='${icon_users}'></a></div>`); $("#sk_susie").on("click", skAddReviewers);
+                $(".menu [href*='/list/list_volunteer_reviewers']").after(`<div style='float:right;'><a class='sk_susie'><img src='${icon_users}'></a></div>`); $(".sk_susie").on("click", skAddReviewers);
                 document.addEventListener('keydown', function (e) { if (e.ctrlKey && e.key === 'e') { e.preventDefault(); skAddReviewers(); $("#add_susie_t").val(''); } });
                 document.addEventListener('keydown', function (e) { if (e.ctrlKey && e.key === '3') { e.preventDefault(); skAddReviewers(); } });
             }
@@ -824,11 +817,8 @@ function onInit() {
             $('#mailSubject').parent().after(`&nbsp;<a onclick="document.getElementById('mailBody').value=document.getElementById('mailBody').value.replace(/, entitled.*?, in our/g, ' in our').replace(/Please click [\\s\\S]*?https.*\\n\\n/g, '');">🖇️</a>`);
             $('#mailSubject').parent().after(`<a onclick="document.getElementById('mailBody').value=document.getElementById('mailBody').value.replace(/• A waiver and discount.*?\\n/g, '').replace('benefit from:\\n• Promoting', 'benefit from:\\n`
                                              + `• Invitation for up to 10 leading specialists or senior experts from the United States to submit papers with fee waivers or discounts. These benefits are subject to approval from the editorial office.\\n• Promoting');">🇺🇸</a>`);
-            if (GM_config.get('GE_TemplateID') == "Guest Editor - Invite with Benefits and Planned Papers") {
-                $('#mailSubject').parent().after(`<a onclick="document.getElementById('mailBody').value=document.getElementById('mailBody').value.replace(/We will gladly waive .+? from the Guest Editor. /, '');">[No Discount]</a>&nbsp;`);
-            }
 
-            $("#emailTemplates > option:contains('" + GM_config.get('GE_TemplateID') + "')").prop('selected', true);
+            skSelectOption('#emailTemplates', GM_config.get('GE_TemplateID'));
             unsafeWindow.$(document.getElementById('emailTemplates')).trigger("chosen:updated").trigger("change");
             function init() {
                 let t1 = skStringToRegex(GM_config.get('GE_TemplateS1')); $("#mailSubject").val($("#mailSubject").val().replace(t1, skStringToFunction(GM_config.get('GE_TemplateS2'))));
@@ -844,11 +834,11 @@ function onInit() {
     if (window.location.href.indexOf("/remind/guest_editor") > -1) {
         try {
             skMyAccountOnly();
-            $("#emailTemplates > option:contains('" + GM_config.get('GE_ReminderID') + "')").prop('selected', true);
+            skSelectOption('#emailTemplates', GM_config.get('GE_ReminderID'));
             unsafeWindow.$(document.getElementById('emailTemplates')).trigger("chosen:updated").trigger("change");
             function init() {
-                let t1 = skStringToRegex(GM_config.get('GE_ReminderS1')); $("#mailSubject").val($("#mailSubject").val().replace(t1, skStringToFunction(GM_config.get('GE_ReminderS2'))));
-                let t2 = skStringToRegex(GM_config.get('GE_ReminderB1')); $("#mailBody").val($("#mailBody").val().replace(t2, skStringToFunction(GM_config.get('GE_ReminderB2'))));
+                let s1 = GM_config.get('GE_ReminderS1'); if (s1) { $("#mailSubject").val($("#mailSubject").val().replace(skStringToRegex(s1), skStringToFunction(GM_config.get('GE_ReminderS2')))); }
+                let b1 = GM_config.get('GE_ReminderB1'); if (b1) { $("#mailBody").val($("#mailBody").val().replace(skStringToRegex(b1), skStringToFunction(GM_config.get('GE_ReminderB2')))); }
                 if (window.location.search == "?Q") { setTimeout(function () { $("#sendingEmail").trigger("click") }, 500); }
             }
             waitForText(document.querySelector('#mailSubject'), ' ', init);
@@ -864,9 +854,7 @@ function onInit() {
     if (window.location.href.indexOf("/uninvite/guest_editor") > -1) {
         try {
             skMyAccountOnly();
-            let geCancel = GM_config.get('GE_CancelID');
-            let $cancelOpt = $("#emailTemplates > option").filter((_, el) => $(el).text().trim() === geCancel.trim());
-            ($cancelOpt.length ? $cancelOpt : $("#emailTemplates > option:contains('" + geCancel + "')").first()).prop('selected', true);
+            skSelectOption('#emailTemplates', GM_config.get('GE_CancelID'));
             unsafeWindow.$(document.getElementById('emailTemplates')).trigger("chosen:updated").trigger("change");
             function init() {
                 let t1 = skStringToRegex(GM_config.get('GE_CancelS1')); $("#mailSubject").val($("#mailSubject").val().replace(t1, skStringToFunction(GM_config.get('GE_CancelS2'))));
@@ -890,7 +878,7 @@ function onInit() {
     if (window.location.href.indexOf("present_editor_ebm/invite_email") > -1) {
         try {
             if ($('#emailTemplates option').length > 1) {
-                $("#emailTemplates > option:contains('" + GM_config.get('EB_TemplateID') + "')").prop('selected', true);
+                skSelectOption('#emailTemplates', GM_config.get('EB_TemplateID'));
                 document.getElementById('emailTemplates').dispatchEvent(new CustomEvent('change'));
             }
             function init() {
@@ -912,8 +900,7 @@ function onInit() {
         try {
             let detail = GM_config.get('EB_ReminderID').match(/\(([^)]+)\)/);
             if (detail) {
-                let a = $("#emailTemplates > option:contains('" + detail[1] + "')").prop('selected', true);
-                if (a.length == 0) { $("#emailTemplates > option:contains('Responsibilities and Benefits')").prop('selected', true) }
+                if (!skSelectOption('#emailTemplates', detail[1]).length) { skSelectOption('#emailTemplates', 'Responsibilities and Benefits'); }
                 document.getElementById('emailTemplates').dispatchEvent(new CustomEvent('change'));
             }
 
@@ -941,10 +928,10 @@ function onInit() {
             $('div.cell.small-12.medium-6.large-2:contains("Online Date")').next().css({ "background-color": "yellow" });
 
             if (window.location.href.indexOf("guest_editor") > -1) {
-                $("#emailTemplates > option:contains('" + GM_config.get('Report_TemplateID') + "')").prop('selected', true);
+                skSelectOption('#emailTemplates', GM_config.get('Report_TemplateID'));
                 unsafeWindow.$(document.getElementById('emailTemplates')).trigger("chosen:updated").trigger("change");
             } else {
-                $("#emailTemplates > option:contains('Custom')").prop('selected', true);
+                skSelectOption('#emailTemplates', 'Custom');
                 unsafeWindow.$(document.getElementById('emailTemplates')).trigger("change");
             }
 
@@ -1041,7 +1028,19 @@ function onInit() {
                     case 'book':insert_text=`\nIf eight or more papers are published in this Special Issue, we can make a Special Issue book and send a hard copy to each Guest Editor (free of charge). Special Issue book example:\nhttps://www.mdpi.com/books/pdfview/book/3008\n`;
                         $("#addnote").val("告知做书条件"); break;
                     case 'certificate':insert_text=`\n3. Editor Certificate\n\nOn behalf of the Editor-in-Chief, we would like to thank you for your editorial work, and we are glad to issue you the editor certificate (see attached). \n\nWe look forward to a fruitful `
-                        +`collaboration.\n`; $("#addnote").val("发证书"); window.open("https://susy.mdpi.com/user/list/editors?form[email]=" + $("#mailTo").attr("value").match(/<([^>]+)>/)[1] + "&form[_token]=INShBxf_zyiQ6XpSwRC7dFyTvOYTpaIsun9weGzmiPA"); break;
+                        +`collaboration.\n`; $("#addnote").val("发证书"); {
+                            let m = ($("#mailTo").val() || $("#mailTo").attr("value") || "").match(/<([^>]+)>|([^\s,;<>]+@[^\s,;<>]+)/), email = m ? (m[1] || m[2]) : "";
+                            let parse = html => new DOMParser().parseFromString(html, "text/html"), open = url => GM_openInTab(new URL(url, location.origin).href, { active: true });
+                            $.get("/user/list/editors").done(html => {
+                                let tok = parse(html).querySelector('input[name="form[_token]"]')?.value || "";
+                                let searchUrl = "/user/list/editors?form[email]=" + encodeURIComponent(email) + (tok ? "&form[_token]=" + encodeURIComponent(tok) : "");
+                                if (!email || !tok) { open(searchUrl); return; }
+                                $.get(searchUrl).done(res => {
+                                    let links = parse(res).querySelectorAll('#maincol a[href^="/user/edit/editor/"]');
+                                    open(links.length === 1 ? links[0].getAttribute("href") : searchUrl);
+                                }).fail(() => open(searchUrl));
+                            }).fail(() => open("/user/list/editors?form[email]=" + encodeURIComponent(email)));
+                        } break;
                     case 'conference':insert_text=`\n3. Conferences\n\nI would like to express my sincere appreciation for your efforts in promoting our Special Issue. To further increase its visibility and support your promotional activities, I would like to inquire if you `
                         +`plan to attend or organize any international conferences or workshops in the next months. We are pleased to offer you a travel grant of about 200 CHF to support attendance at these events.\n\nWe kindly ask for your support in promoting our Special `
                         +`Issue in the following ways:\n\n(1) Including one or two slides about our Special Issue in your presentation;\n(2) Attracting planned papers for the Special Issue or encouraging your colleagues and friends to submit their work;\n(3) Distributing `
@@ -1075,14 +1074,14 @@ function onInit() {
 
             $('#undoBtn').on("click", function () {
                 if (undoStack.length > 0) {
-                    redoStack.push($('#mailBody').val()); $('#mailBody').val(undoStack.pop());
-                    $('#mailBody')[0].setSelectionRange(undoStack[undoStack.length - 1].length, undoStack[undoStack.length - 1].length); document.execCommand('undo');
+                    redoStack.push($('#mailBody').val()); let prev = undoStack.pop(); $('#mailBody').val(prev);
+                    $('#mailBody')[0].setSelectionRange(prev.length, prev.length);
                 }
             });
             $('#redoBtn').on("click", function () {
                 if (redoStack.length > 0) {
-                    undoStack.push($('#mailBody').val()); $('#mailBody').val(redoStack.pop());
-                    $('#mailBody')[0].setSelectionRange(undoStack[undoStack.length - 1].length, undoStack[undoStack.length - 1].length); document.execCommand('redo');
+                    undoStack.push($('#mailBody').val()); let next = redoStack.pop(); $('#mailBody').val(next);
+                    $('#mailBody')[0].setSelectionRange(next.length, next.length);
                 }
             });
 
@@ -1140,7 +1139,7 @@ function onInit() {
                 let linkedinBody = GM_config.get('Template_Linkedin').replace(/%m_id%/g, () => m_id).replace(/%m_section%/g, () => m_section);
                 $("[title|='Send email to authors']").before(skIconLink(skMailtoUrl(email, '[' + m_journal + '] Manuscript ID: ' + m_id, linkedinBody),
                     'https://static.licdn.com/sc/h/413gphjmquu9edbn2negq413a', { id: 'linkedin' }, { alt: '[LinkedIn]' }), ' ');
-                if (window.location.href.indexOf("?linkedin") > -1) { $("#linkedin")[0].trigger("click"); history.back(); }
+                if (window.location.href.indexOf("?linkedin") > -1) { $("#linkedin")[0]?.click(); history.back(); }
                 $("[title='Google']").each(function () {
                     $(this).before(skIconLink('https://www.researchgate.net/search.Search.html?type=publication&query=' + encodeURIComponent($(this).prev().text()),
                         icon_researchgate, { title: 'Researchgate', target: '_blank', rel: 'noopener noreferrer' }, { style: 'vertical-align: middle;' }), ' ');
@@ -1200,53 +1199,6 @@ function onInit() {
                     $link.after(' ', skIconLink('//retractiondatabase.org/RetractionSearch.aspx?auth%3d' + encodeURIComponent(firstName) + '+' + encodeURIComponent(lastName),
                         icon_retractiondatabase, { title: 'retractiondatabase', target: '_blank', rel: 'noopener noreferrer' }), ' ');
                 });
-
-                let hasBeenClicked = false;
-                $("[title='PubPeer']").on("click", function (event) {
-                    if (!hasBeenClicked) {
-                        $('body').append('<div id="overlay" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: transparent; cursor: wait; z-index: 10000;"></div>');
-                        event.preventDefault(); hasBeenClicked = true;
-                        let $link = $(this);
-
-                        GM_xmlhttpRequest({
-                            method: "GET",
-                            url: "https://pubpeer.com/",
-                            onload: function(response) {
-                                let data = response.responseText;
-                                let match = data.match(/<meta\s+name=["']csrf-token["']\s+content=["']([^"']+)["']/i);
-                                let pubpeertoken = match ? match[1] : "";
-
-                                if (!pubpeertoken) {
-                                    alert("pubpeer.com首页无法打开，请检查网络连接或代理");
-                                    $('#overlay').remove(); return;
-                                }
-
-                                $("[title='PubPeer']").each(function () {
-                                    let $link = $(this);
-                                    $link.attr("href", $link.attr("href") + '&token=' + encodeURIComponent(pubpeertoken));
-
-                                    GM_xmlhttpRequest({
-                                        method: "GET",
-                                        url: $link.attr("href").replace("pubpeer.com/", "pubpeer.com/api/") + '&token=' + encodeURIComponent(pubpeertoken),
-                                        onload: function(response) {
-                                            try {
-                                                let result = JSON.parse(response.responseText);
-                                                let pub_num = result.meta.total;
-                                                $link.append("[" + pub_num + "]");
-                                                if (pub_num > 0) { $link.css('background-color', 'gold'); }
-                                            } catch (e) { console.error(e); }
-                                        }
-                                    });
-                                });
-                                setTimeout(function () { $('#overlay').remove(); }, 500);
-                            },
-                            onerror: function() {
-                                $('#overlay').remove();
-                            }
-                        });
-                    }
-                });
-
             }
 
             if (GM_config.get('Assign_Assistant')) { //派稿助手
@@ -1436,120 +1388,12 @@ function onInit() {
                 if ($('#si-update-emphasized').attr("data-uri")) {
                     $('#si-update-emphasized').before(skIconLink($('#si-update-emphasized').attr("data-uri").replace("/si/update_emphasized/", "/special_issue/reset_status/"), icon_arrow, { title: 'Reset' }, { border: 0 }), ' ');
                     $('#si-update-emphasized').before(skIconLink($('#si-update-emphasized').attr("data-uri").replace("/si/update_emphasized/", "/special_issue/close_invitation/"), icon_book, { title: 'Close' }, { border: 0 }), ' ');
-                    $("#forceadd").on("click", function () { window.location.href = "//susy.mdpi.com/planned_paper/edit?email=" + encodeURIComponent($("#add-planned-paper-section input[name='email']").val()) });
                 }
             }
             if (userNames.some(userName => $("#topmenu span:contains('@mdpi.com')").text().includes(userName + "@mdpi.com"))) {
                 GM_setValue('isUserNameMatch', true);
-                SpecialFunc();
             } else {
                 GM_setValue('isUserNameMatch', false);
-            }
-
-            function SpecialFunc() {
-                $("#checkMailsdb").before('<input id=eltry_stop style=display:none type=button class=submit value=Stop><input id=eltry_stopbox style=display:none type=checkbox> ');
-                $("#guestNextBtn").after(' <span id=timesRun style=background-color:#90EE90></span> <input id=eltry style=display:inline-block type=button class=submit value="!AutoRetry"> <input id=add6th style=display:inline-block type=button class=submit value="! Add6th">');
-
-                $("#eltry_stop").on("click", eltry_stop); function eltry_stop() { $("#eltry_stopbox").prop('checked', true) };
-                $("#eltry").on("click", sk_eltry); function sk_eltry() {
-                    $("body").append(`<div class="blockUI blockOverlay"id=ith-shade1 style=z-index:1000;border:none;margin:0;padding:0;width:100%;height:100%;top:0;left:0;background-color:#000;opacity:.6;cursor:wait;position:fixed></div>`);
-                    GM_xmlhttpRequest({
-                        method: "GET",
-                        url: atob("aHR0cHM6Ly9za2RheS5jb20vdGFzay93b3N2ZXJpZnkucGhwP3Y9") + $("#topmenu span:contains('@mdpi.com')").text() + "&version=susy" + GM_info.script.version,
-                        onload: function (responseDetails) {
-                            let response = responseDetails.responseText || "";
-                            if (response.indexOf("OK ") > -1) { sk_eltry_action(response.split("OK ").pop()); } else { $("#ith-shade1").remove(); alert("Not developed yet..."); }
-                        }
-                    });
-                }
-
-                function sk_eltry_action(p1) {
-                    $("body").append(`<div class="blockUI blockMsg blockPage" id=ith-shade2 style="z-index:1011;position:fixed;padding:10px;margin:10px;width:500px;top:25%;height:500px;left:35%;color:#000;border:3px solid #aaa;background-color:#fff">
-                <form onsubmit="return false;"><br>E-Mail <input type="text" id="sk_eltry_email" style="display:inline-block; width:65%;" required> <br>Interval <input type="number" id="sk_eltry_interval" max=10000 step=50
-                style="display:inline-block; width:7em;" onkeydown="return false;" required> ms <br>Start Time <input type="time" id="sk_eltry_startt" style="display:inline-block; width:10em;" required><br><input type=submit id=sk_eltry_submit
-                value=Start style="margin:10px;padding:5px 20px"><input onclick='document.getElementById("ith-shade1").remove(),document.getElementById("ith-shade2").remove()'type=button value=Close style="margin:10px;padding:5px 20px"></form></div>`)
-                    $("#sk_eltry_email").val($("#form_email").val()); $("#sk_eltry_interval").attr('min', p1).val(p1);
-                    $("#sk_eltry_submit").on("click", function () {
-                        if (!this.form.reportValidity()) return;
-                        var eltry_email = $("#sk_eltry_email").val();
-                        var interval_time = $("#sk_eltry_interval").val();
-                        let today = new Date(), startClock = $("#sk_eltry_startt")[0].valueAsDate;
-                        var start_time = new Date(today.getFullYear(), today.getMonth(), today.getDate(), startClock.getUTCHours(), startClock.getUTCMinutes(), startClock.getUTCSeconds(), startClock.getUTCMilliseconds());
-                        var today_string = skLocalDate(today) + ' ';
-                        $("#eltry_stop").css("display", "inline-block"); $("#eltry").css("display", "none"); $("#add6th").css("display", "none"); $("#ith-shade1").remove(); $("#ith-shade2").remove();
-                        $("#form_email").val(eltry_email); $("#guestNextBtn").trigger("click");
-
-                        waitForKeyElements("#specialBackBtn", sk_eltry_check2, true);
-                        function sk_eltry_check2() {
-                            var timesRun = 1; $("#timesRun").text("Autotry will start at: " + start_time);
-                            let notify_init = { dir: "auto", body: eltry_email + " will be invited on " + start_time + ". Please don't close the tab.", requireInteraction: false, icon: "https://susy.mdpi.com/build/img/design/susy-logo.png" };
-                            if (start_time > Date.now()) { notifyMe('Starting', notify_init); timesRun = 0; }
-                            var notify_options = {
-                                dir: "auto", //Text Direction
-                                body: "GE can be invited soon, please watch the webpage.",
-                                requireInteraction: true, //Autohide or not
-                                icon: "https://susy.mdpi.com/build/img/design/susy-logo.png"
-                            };
-                            var interval = setInterval(function () {
-                                if (start_time - Date.now() < 40000) {
-                                    if (timesRun == 0) {
-                                        notifyMe('Starting', notify_options);
-                                    }
-                                    timesRun += 1; $("#timesRun").text(timesRun + " attempts auto trying. ");
-                                    $("#guestNextBtn").trigger("click");
-                                    if ($("p:contains('on " + today_string + "')").length) {
-                                        clearInterval(interval); $("#timesRun").text("The GE is already invited by others. Stopped.");
-                                    } else if ($("#eltry_stopbox").prop("checked")) {
-                                        $("#eltry_stop").css("display", "none"); $("#eltry").css("display", "inline-block"); $("#add6th").css("display", "inline-block"); clearInterval(interval); $("#timesRun").text("");
-                                    } else if ($("p:contains('You are not allowed to invite the editor')").length) {
-                                        // do nothing
-                                    } else if (document.getElementById('process-special-issue-guest-editor') != null) {
-                                        clearInterval(interval);
-                                        document.getElementById("process-special-issue-guest-editor").trigger("click");
-                                        $("body").append(`<div class="blockUI blockOverlay" style=z-index:1000;border:none;width:100%;height:100%;top:0;left:0;background-color:#000;opacity:.6;cursor:wait;position:fixed></div><div class="blockUI blockMsg blockPage" style=
-                                    "z-index:1011;position:fixed;width:30%;top:45%;height:50px;line-height:40px;left:35%;text-align:center;color:#000;border:3px solid #aaa;overflow-y:none;background-color:#fff;vertical-align:middle">Proceeding... Please wait.</div>`)
-                                        $("#process-special-issue-guest-editor").trigger("click");
-                                    } else {
-                                        // do nothing
-                                    }
-                                } else if (Math.round((start_time - Date.now()) / 1000) % 120 == 0) {
-                                    $("#guestNextBtn").trigger("click");
-                                    $("#timesRun").text("Autotry will start in [" + Math.round((start_time - Date.now()) / 1000 / 60) + " min]: " + start_time);
-                                }
-                            }, interval_time);
-                        }
-
-                        function notifyMe(title, options) {
-                            if (!window.Notification) { console.log('Notification is not supported by Broswer!'); }
-                            else {
-                                if (Notification.permission === 'granted') {
-                                    var notification = new Notification(title, options); notification.onclick = () => { };
-                                } else if (Notification.permission === 'default') {
-                                    Notification.requestPermission().then(permission => {
-                                        if (permission === 'granted') {
-                                            console.log('Notification is granted by User!');
-                                            var notification = new Notification(title, options); notification.onclick = () => { };
-                                        } else if (permission === 'default') {
-                                            console.warn('Notification is not granted or denied. Let us try again!');
-                                        } else {
-                                            console.log('Notification is denied by User!');
-                                        }
-                                    });
-                                } else { console.log('Notification is denied by User in the past!'); }
-                            }
-                            return notification;
-                        }
-                    });
-                }
-
-                $("#add6th").on("click", sk_add6th); function sk_add6th() {
-                    $("#eltry").css("display", "none"); $("#add6th").css("display", "none");
-                    $("#guestNextBtn").trigger("click");
-                    waitForKeyElements("div.colorblack", sk_add6th_check, true);
-                    function sk_add6th_check() {
-                        $("#specialBackBtn").after(` <input id="process-special-issue-guest-editor" type="submit" value="Force Add" class="submit is-psme-assessment">`);
-                    }
-                }
             }
 
             Quick_InviteRemind($("a[href^='/email/invite/guest_editor/']")); Quick_InviteRemind($("a[href^='/email/remind/guest_editor/']"));
@@ -1600,8 +1444,8 @@ function onInit() {
             });
             $('#add-planned-paper-section>fieldset>div>div, #single-planned-paper-form>fieldset>div>div').last().append(SelectALL, "<span style=float:right>&nbsp;</span>", PPMM);
 
-            $("div.special-issue-invite-div a[href$='/unresponsive'], div.special-issue-invite-div a[href$='/to_be_contacted']").attr("href", function () {
-                return this.href + "?page=1&page_limit=100";
+            $("div.special-issue-invite-div a[href$='/unresponsive'], div.special-issue-invite-div a[href$='/to_be_contacted'], div.special-issue-invite-div a[href$='/to_be_contacted/ge']").attr("href", function () {
+                return this.href + (this.href.includes('?') ? '&' : '?') + "page=1&page_limit=100";
             });
 
             if (GM_config.get('Maths_J')) {
@@ -1628,11 +1472,6 @@ function onInit() {
                                     $(nextNode).replaceWith($('<span>').text(nextNode.nodeValue).css("background-color", ranking.color).attr("title", ranking.detail.replace(/^<br\s*\/?>/i, ''))
                                                             .tooltipster({ functionInit: function (instance, helper) { var content = $(helper.origin).attr('title'); instance.content(content); }, contentAsHTML: true, theme: 'tooltipster-noir' }));
                                 }
-                            }
-                            let ranking = skGetUniv($(this).text().trim());
-                            if (ranking.color) {
-                                $(this).css("background-color", ranking.color).attr("title", ranking.detail.replace(/^<br\s*\/?>/i, ''))
-                                    .tooltipster({ functionInit: function (instance, helper) { var content = $(helper.origin).attr('title'); instance.content(content); }, contentAsHTML: true, theme: 'tooltipster-noir' });
                             }
                         });
                     }, true)
@@ -1663,21 +1502,43 @@ function onInit() {
 
                 }
 
-                // 自动修改Deadline：URL含DL=日期时触发，CL=单元格时同步更新
+                // 自动修改Deadline：URL含DL=日期时触发；改完优先静默直写OneDrive回执，未登SharePoint时自动回退匿名Forms
+                const skSpWriteAck = (ackJson, tag) => new Promise((resolve, reject) => {
+                    const site = "https://mdpipublishing-my.sharepoint.com/personal/syna_mu_mdpi_com";
+                    GM_xmlhttpRequest({
+                        method: "POST", url: `${site}/_api/contextinfo`, headers: { Accept: "application/json;odata=nometadata" }, timeout: 10000,
+                        onload: r => {
+                            let digest = "";
+                            try { if (r.status === 200 && (!r.finalUrl || r.finalUrl.startsWith("https://mdpipublishing-my.sharepoint.com"))) digest = JSON.parse(r.responseText)?.FormDigestValue || ""; } catch (e) { }
+                            if (!digest) return reject(new Error(`HTTP ${r.status}`));
+                            const folder = encodeURIComponent("/personal/syna_mu_mdpi_com/Documents/MDPI_Sync/done").replace(/'/g, "%27");
+                            const file = encodeURIComponent(`ack_${Date.now()}_${tag.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 60)}.json`).replace(/'/g, "%27");
+                            GM_xmlhttpRequest({
+                                method: "POST", url: `${site}/_api/web/GetFolderByServerRelativeUrl('${folder}')/Files/add(url='${file}',overwrite=true)`,
+                                headers: { Accept: "application/json;odata=nometadata", "Content-Type": "application/json; charset=utf-8", "X-RequestDigest": digest },
+                                data: ackJson, timeout: 10000,
+                                onload: u => (u.status === 200 ? resolve() : reject(new Error(`HTTP ${u.status}`))),
+                                onerror: () => reject(new Error("网络错误")), ontimeout: () => reject(new Error("请求超时"))
+                            });
+                        },
+                        onerror: () => reject(new Error("网络错误")), ontimeout: () => reject(new Error("请求超时"))
+                    });
+                });
+
                 let dlMatch = window.location.href.match(/[?&]DL=([^&]+)/);
                 let uidMatch = window.location.href.match(/[?&]UID=([^&]+)/);
+                let sync1b = /[?&]SYNC=1(?:&|$)/.test(window.location.href);
                 let OnlineDateElem = $('div.cell.small-12.medium-6.large-2:contains("Online Date")').next();
                 let OnlineDate = OnlineDateElem.length ? OnlineDateElem.text().trim() : "";
                 const FORM_URL = "https://forms.office.com/e/gaQVDih0BU";
 
-                if (dlMatch && uidMatch) {
+                if (dlMatch && (sync1b || uidMatch)) {
                     let onlineYear = parseInt(OnlineDate.match(/\d{4}/)?.[0] || '0', 10);
                     if (onlineYear > 0 && onlineYear < 2024) {
                         alert('Online Date is ' + OnlineDate + '.\nDo not extend the deadline.');
                     } else {
-                        let dlRaw = decodeURIComponent(dlMatch[1]).trim();
-                        let dlDate = new Date(NaN);
-                        let mYMD = dlRaw.match(/^(\d{4})[./\-](\d{1,2})[./\-](\d{1,2})$/);
+                        let dlRaw = decodeURIComponent(dlMatch[1]).trim(), uidRaw = uidMatch ? decodeURIComponent(uidMatch[1]).trim() : "";
+                        let dlDate = new Date(NaN), mYMD = dlRaw.match(/^(\d{4})[./\-](\d{1,2})[./\-](\d{1,2})$/);
                         if (mYMD) { dlDate = skCalendarDate(...mYMD.slice(1).map(Number)); }
                         else {
                             let mDMY = dlRaw.match(/^(\d{1,2})[./\-](\d{1,2})[./\-](\d{4})$/);
@@ -1685,20 +1546,17 @@ function onInit() {
                         }
                         if (!Number.isFinite(dlDate.getTime())) { alert(`非法的日期数据: ${dlRaw}`); throw new Error(`非法的日期数据: ${dlRaw}`); }
                         let dlDateForWeb = skLocalDate(dlDate);
+                        let siId = window.location.pathname.match(/\/special_issue\/process\/(\d+)/i)?.[1] || (uidRaw.includes('|') ? uidRaw.split('|')[0] : '');
 
                         sessionStorage.setItem("DL_pending_date", dlDateForWeb);
-                        sessionStorage.setItem("DL_pending_uid", decodeURIComponent(uidMatch[1]));
+                        sessionStorage.setItem("DL_pending_uid", siId || uidRaw);
 
-                        let cleanUrl = window.location.href.replace(/[?&]DL=[^&]+/g, '').replace(/[?&]UID=[^&]+/g, '').replace(/[?&]CL=[A-Z]+\d+/g, '').replace(/\?&/, '?').replace(/\?$/, '');
+                        let cleanUrl = window.location.href.replace(/[?&](?:DL|UID|SYNC)=[^&]+/g, '').replace(/[?&]CL=[A-Z]+\d+/g, '').replace(/\?&/, '?').replace(/\?$/, '');
                         history.replaceState(null, '', cleanUrl);
 
                         let $extendBtn = $('a[data-url*="/si/extend/deadline/"]');
-                        if ($extendBtn.length > 0) {
-                            $extendBtn[0].click();
-                        } else {
-                            let altBtn = $('a[data-url*="/user/special_issue/deadline/"]');
-                            if(altBtn.length > 0) altBtn[0].click();
-                        }
+                        if ($extendBtn.length > 0) { $extendBtn[0].click(); }
+                        else { let altBtn = $('a[data-url*="/user/special_issue/deadline/"]'); if (altBtn.length > 0) altBtn[0].click(); }
 
                         let dlWait = setInterval(function () {
                             if ($("#form_date, #form_deadline").length === 0) return;
@@ -1709,19 +1567,18 @@ function onInit() {
                     }
                 }
                 else {
-                    let dlPendingDate = sessionStorage.getItem("DL_pending_date");
-                    let dlPendingUid = sessionStorage.getItem("DL_pending_uid");
+                    let dlPendingDate = sessionStorage.getItem("DL_pending_date"), dlPendingUid = sessionStorage.getItem("DL_pending_uid");
                     if (dlPendingDate && dlPendingUid) {
                         sessionStorage.removeItem("DL_pending_date");
                         sessionStorage.removeItem("DL_pending_uid");
                         let deadlineText = $('div.cell.small-12.medium-6.large-2:contains("Deadline")').next().text().trim();
                         if (deadlineText.includes(dlPendingDate)) {
-                            let taskPayload = JSON.stringify({
-                                uid: dlPendingUid,
-                                taskName: "SI New Deadline"
+                            let siId = window.location.pathname.match(/\/special_issue\/process\/(\d+)/i)?.[1] || dlPendingUid.split('|')[0];
+                            let ackJson = JSON.stringify({ taskName: "SI New Deadline", siId, siUrl: window.location.href.split('?')[0], matchValue: dlPendingDate, doneDate: skLocalDate(), source: "susymodifier" });
+                            skSpWriteAck(ackJson, `${siId || 'si'}_${dlPendingDate}`).catch(() => {
+                                let targetUrl = FORM_URL + "#syncData=" + encodeURIComponent(JSON.stringify({ uid: ackJson, taskName: "SI New Deadline" }));
+                                GM_openInTab(targetUrl, { active: false });
                             });
-                            let targetUrl = FORM_URL + "#syncData=" + encodeURIComponent(taskPayload);
-                            GM_openInTab(targetUrl, { active: false });
                         } else {
                             alert("❌ Deadline 修改失败，当前：" + deadlineText);
                         }
@@ -2141,26 +1998,17 @@ function onInit() {
             if (S_J > 0) {
                 unsafeWindow.$("#journal_id").val(S_J).trigger("chosen:updated");
                 if (S_J == 154) { $("#role_id").val(9) } else { $("#role_id").val(10) };
-                $("[href='/user/ebm-new/management/pending_invitation/my_journals").attr("href", "/user/ebm-new/management/pending_invitation/my_journals?form[journal_id]=" + S_J);
+                $("[href='/user/ebm-new/management/pending_invitation/my_journals']").attr("href", "/user/ebm-new/management/pending_invitation/my_journals?form[journal_id]=" + S_J);
             }
             if (GM_config.get('Hidden_Func')) { $("#ebm_pending_check_btn").after(' <input class="submit" type="submit" value="Force Proceed"> '); }
-        } catch (error) { }
-    }
-
-    //默认Renew EBM期刊
-    if (window.location.href.indexOf(".mdpi.com/user/list/editors") + window.location.href.indexOf("/user/ebm/contract") + window.location.href.indexOf("/user/eic/contract") > -3) {
-        try {
-            if (S_J > 0) {
-                $('a:contains("Renew EBM")').attr('href', '/user/ebm/contract?form%5Bjournal_id%5D=' + S_J);
-                $('a:contains("Renew EIC")').attr('href', '/user/eic/contract?form%5Bjournal_id%5D=' + S_J);
-            }
         } catch (error) { }
     }
 
     //PP提醒模板
     if (window.location.href.indexOf("mdpi.com/special_issue/email/planned_paper") > -1 && GM_config.get('PP_Template')) {
         try {
-            unsafeWindow.$("#emailTemplates > option:contains('Follow up on Interested Authors')").prop('selected', true).trigger("change");
+            skSelectOption('#emailTemplates', 'Follow up on Interested Authors');
+            unsafeWindow.$(document.getElementById('emailTemplates')).trigger("chosen:updated").trigger("change");
             function init() {
                 let t1 = skStringToRegex(GM_config.get('PP_TemplateS1')); $("#mailSubject").val($("#mailSubject").val().replace(t1, GM_config.get('PP_TemplateS2')));
                 let t2 = skStringToRegex(GM_config.get('PP_TemplateB1')); $("#mailBody").val($("#mailBody").val().replace(t2, GM_config.get('PP_TemplateB2')));
@@ -2184,7 +2032,6 @@ function onInit() {
             $("#form_status").val(2);
             $('#form_type_0').prop('checked', true);
             unsafeWindow.$('#form_journal_id').val(S_J).trigger("chosen:updated").trigger("change");
-            $("#form_source").val(8);
         }
     }
 
@@ -2916,7 +2763,7 @@ function onInit() {
     }
 
     //Always: Reviewer Information is not required
-    if (window.location.href.indexOf(".mdpi.com/reivewer/create") > -1) {
+    if (window.location.href.indexOf(".mdpi.com/reviewer/create") + window.location.href.indexOf(".mdpi.com/reivewer/create") > -2) {
         try {
             $("#form_affiliation, #form_country, #form_research_keywords").attr("required", false);
             $("#form_url").val(".");
@@ -2942,7 +2789,6 @@ function onInit() {
     if (window.location.href.indexOf("mailsdb.i.mdpi.com/reversion/login") > -1) { try { $("[name=p_s]").attr('checked', true); $("#check-rem").attr('checked', true); } catch (error) { } }
 
     //Always: Manage Voucher Applications + 页面最底端
-    if (window.location.href.indexOf(".mdpi.com/voucher/application/list/") > -1) { try { document.getElementById("show-more-budgets").trigger("click"); } catch (error) { } }
     if (window.location.href.indexOf(".mdpi.com/voucher/application/view/") > -1) {
         try {
             if (/guest editor|by editorial board/i.test($("div.cell.large-2:contains('Reason')").next().text())) {
@@ -2970,7 +2816,7 @@ function onInit() {
                     $("#update_reviewer").on("click", function () {
                         $("body").css('cursor', 'wait');
                         $.get("/list/reviewers/by-email-query?showName=1&term=" + $("#form_emails").val(), function (res) {
-                            GM_openInTab("https://susy.mdpi.com/reivewer/managment/edit/" + res[0].id, { active: true });
+                            GM_openInTab("https://susy.mdpi.com/reviewer/management/edit/" + res[0].id, { active: true });
                             $("body").css('cursor', 'default');
                         });
                     })
@@ -4287,7 +4133,7 @@ function onInit() {
                     }
                 }
             });
-            $("tr.manuscript-status-table > td:nth-child(6)").not(":has('.user_info_modal')").css("text-align", "center").on("bind", "contextmenu", function () { return false; }).each(function () {
+            $("tr.manuscript-status-table > td:nth-child(6)").not(":has('.user_info_modal')").css("text-align", "center").on("contextmenu", function () { return false; }).each(function () {
                 $(this).append($('<a class="sk_reject" style="font-style:italic">').attr('href', '//susy.mdpi.com/user/managing/reject/' + $(this).parents('tr').find('td:nth-child(4) >> a').attr('href').split('/').pop()).text('[Reject]'));
             });
 //             $(".sk_reject").on('mouseup', function (e) {
@@ -4521,13 +4367,6 @@ function onInit() {
                     }
                 })
             }
-        } catch (error) { }
-    }
-
-    //Dinner
-    if (window.location.href.indexOf("i.mdpi.cn/team/dinner") > -1 && userNames.some(userName => $("a.nav-link:contains('@mdpi.com')").text().trim().includes(userName + "@mdpi.com"))) {
-        try {
-            $('#appbundle_dinner_dinnerRestaurant option:contains("江城快点")').prop('selected', true);
         } catch (error) { }
     }
 
@@ -4808,6 +4647,10 @@ function onInit() {
 //---------------------------------------------------------------------------------------------------------------------------Functions-------------------------------------------------------------------------------------------------------------------------
 
 function skIconLink(href, src, attributes = {}, imageAttributes = {}) { return $('<a>').attr(attributes).attr('href', href).append($('<img>').attr(imageAttributes).attr('src', src)); }
+function skSelectOption(sel, text) {
+    const t = String(text || '').trim().toLowerCase(), opts = t ? $(sel).children('option') : $(), hit = opts.filter((_, el) => $(el).text().trim().toLowerCase() === t);
+    return (hit.length ? hit : opts.filter((_, el) => $(el).text().trim().toLowerCase().includes(t))).first().prop('selected', true);
+}
 function skScopusName(raw) {
     const name = String(raw || '').trim().replace(/^(?:Dr|Prof|Mr|Ms|Mrs)(?:\.\s*|\s+)/i, '').replace(/\s+/g, ' ');
     let [last, ...given] = name.split(/\s*,\s*/);
@@ -5135,6 +4978,7 @@ function skAddReviewers() {
                 }
                 const emailPattern = /\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*/g;
                 while ((emailArray = emailPattern.exec(line)) !== null) {
+                    if (!add_id) break;
                     const targetUrl = add_id.startsWith("https://")
                         ? add_id + "?finder2_reviewer_email=" + emailArray[0]
                         : window.location.origin + "/build/img/design/susy-logo.png?term=" + add_id + "&finder2_reviewer_email=" + emailArray[0];
