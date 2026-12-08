@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name          Susy Modifier
-// @version       6.12.04
+// @version       6.12.07
 // @namespace     https://github.com/synalocey/SusyModifier
 // @description   Susy Modifier
 // @author        SKDAY
@@ -2355,7 +2355,7 @@ function onInit() {
                 } else {
                     document.body.innerHTML = '<p>Wrong Manuscript ID or No Access Permission.</p>'
                 }
-            });
+            }).fail(xhr => { if (xhr.status === 401) location.replace(SK_WORK_LOGIN_SITES.find(site => site.id === 'susy').url); });
         } catch (error) { }
     }
 
@@ -3471,11 +3471,10 @@ function onInit() {
                                 // 从 Scopus Author Eval JSON 接口读取 source / subject area 数据；各路请求均自带兜底，部分失败时仍正常渲染其余列。
                                 const docPromise = skFetchScopusEvalDocuments(authorId).then(docData => ({ docData, docDataError: '' }))
                                     .catch(error => ({ docData: {}, docDataError: error.name === 'TimeoutError' ? 'timed out' : error.message }));
-
-                                docPromise.then(({ docData, docDataError }) =>
-                                    Promise.all([postData('hIndex').catch(() => ({})), postData('CoAuthors').catch(() => ({})), gqlPromise, fetchAuthorSearchDocsMeta(docData.docCount ?? authorProfile?.documentCount)])
-                                        .then(([hData, coData, gqlAuthor, searchMeta]) => [hData, coData, docData, docDataError, gqlAuthor, searchMeta])
-                                ).then(([hData, coData, docData, docDataError, gqlAuthor, searchMeta]) => {
+                                const hPromise = postData('hIndex').catch(() => ({}));
+                                const coPromise = postData('CoAuthors').catch(() => ({}));
+                                const searchMetaPromise = docPromise.then(({ docData }) => fetchAuthorSearchDocsMeta(docData.docCount ?? authorProfile?.documentCount));
+                                Promise.all([hPromise, coPromise, docPromise, gqlPromise, searchMetaPromise]).then(([hData, coData, { docData, docDataError }, gqlAuthor, searchMeta]) => {
                                     seeAllBtn.hide();
                                     seeCoBtn.hide();
                                     $('#sk-hirsch-content, #sk-subject-overlay, #sk-inst-history, #sk-coauthors-section, #sk-sources-section').remove();
