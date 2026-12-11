@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name          Susy Modifier
-// @version       6.12.08
+// @version       6.12.10
 // @namespace     https://github.com/synalocey/SusyModifier
 // @description   Susy Modifier
 // @author        SKDAY
@@ -2849,12 +2849,6 @@ function onInit() {
             $("#form_signature").val(sk_signature);
             $("#form_decision_0").prop("checked", true)[0]?.dispatchEvent(new Event("change", { bubbles: true }));
 
-            // 从 SI 页面读取 Section 开头的代号。
-            function detectSection() {
-                let sectionText = $('#maincol div.cell').filter(function () { return /^Section\s*[:：]?$/i.test($(this).text().trim()); }).first().next().text().trim();
-                return sectionText.match(/^([A-E]\d?):/)?.[1];
-            }
-
             let stopWords = ['and','the','for','with','from','into','its','any','all','new','via','using','of','mathematical','mathematics','methods','method','applications','application'];
             function getSITitleWords() {
                 let siTitle = $("div.cell.small-12.medium-6.large-2:contains('Special Issue Title')").next().find("a").first().text().trim();
@@ -2883,15 +2877,14 @@ function onInit() {
                     return { regex: new RegExp('\\b' + pattern + '\\b', 'gi'), weight: words.length };
                 });
             }
-            function filterEditorRI(titleWords) {
-                let $dialog = $("#select-ebm-for-oversee"), $tbody = $dialog.find("tbody");
-                let ranked = [];
-                $tbody.find("tr").each(function () {
+            function filterEditorRI($tbody, titleWords) {
+                let $rows = $tbody.children('tr'), ranked = [], originalInterests = [];
+                $rows.each(function () {
                     let $row = $(this), $cells = $row.find("td");
                     if ($cells.length < 6) return;
                     let overseeCount = parseInt($cells.eq(4).text().trim(), 10);
                     $row.toggleClass('sk-oversee-unavailable', !Number.isFinite(overseeCount) || overseeCount >= 3);
-                    if ($row.hasClass('sk-oversee-unavailable') || $row.hasClass('sk-oversee-other-section')) return;
+                    if ($row.hasClass('sk-oversee-unavailable')) return;
                     let $riCell = $cells.eq(3), riText = $riCell.text(), score = 0, ranges = [];
                     for (let term of titleWords) {
                         let matches = [...riText.matchAll(term.regex)];
@@ -2906,69 +2899,78 @@ function onInit() {
                         if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
                         else merged.push(range);
                     }
-                    $riCell.empty();
+                    ranked.push({ row: this, score });
+                    if (!merged.length) return;
+                    originalInterests.push({ cell: $riCell, contents: $riCell.contents().detach() });
                     for (let [start, end] of merged) {
                         $riCell.append(document.createTextNode(riText.slice(offset, start)), $('<span style="background-color:#FFA500;"></span>').text(riText.slice(start, end)));
                         offset = end;
                     }
                     $riCell.append(document.createTextNode(riText.slice(offset)));
-                    ranked.push({ row: this, score });
                 });
                 $tbody.append(ranked.sort((a, b) => b.score - a.score).map(item => item.row));
-                $dialog.find('#sk-ri-style').remove();
-                $dialog.prepend('<style id="sk-ri-style">#select-ebm-for-oversee tr.sk-oversee-unavailable,#select-ebm-for-oversee tr.sk-oversee-other-section{display:none!important;}</style>');
+                const $style = $('<style id="sk-ri-style">#select-ebm-for-oversee tr.sk-oversee-unavailable{display:none!important;}</style>').prependTo($tbody.closest('#select-ebm-for-oversee'));
+                return function () {
+                    $style.remove();
+                    if (!$tbody[0].isConnected) return;
+                    $rows.removeClass('sk-oversee-unavailable');
+                    for (const { cell, contents } of originalInterests) {
+                        if ($tbody[0].contains(cell[0])) cell.empty().append(contents);
+                    }
+                    $tbody.append($rows.filter(function () { return this.parentNode === $tbody[0]; }));
+                };
             }
 
-            let editorObserver, editorAutoSelect = false;
-            $('#selectEBMForOversee').on('click.skOversee', function () {
-                let sectionOnly = editorAutoSelect, autoSelect = sectionOnly, processedTable; editorAutoSelect = false;
+            const editorButton = document.getElementById('selectEBMForOversee');
+            let editorObserver, restoreEditorList;
+            function resetEditorList() {
                 editorObserver?.disconnect();
-                editorObserver = new MutationObserver(function () {
-                    let $table = $('#select-ebm-for-oversee #filter_1').closest('table');
-                    if (!$table.length || $table[0] === processedTable) return;
+                restoreEditorList?.();
+                restoreEditorList = undefined;
+            }
+            // 原生按钮先恢复原表，避免弹窗复用或请求交错时保留匹配结果。
+            editorButton?.addEventListener('click', resetEditorList, true);
+            window.addEventListener('pagehide', resetEditorList);
+            function openMatchingEditors(selectFirstApproval = false) {
+                if (!editorButton || editorButton.matches(':disabled')) return;
+                const previousTable = selectFirstApproval ? document.querySelector('#select-ebm-for-oversee #filter_1')?.closest('table') : undefined;
+                editorButton.click();
+                const dialog = document.getElementById('select-ebm-for-oversee');
+                if (!dialog) return;
+                const options = { childList: true, subtree: true };
+                let processedRows;
+                const observer = editorObserver = new MutationObserver(() => updateEditorList());
+                function updateEditorList(reusingTable = false) {
+                    let $table = $(dialog).find('#filter_1').closest('table');
                     let $rows = $table.find('tbody tr').filter(function () { return $(this).find('td').length >= 6 && $(this).find('a.select-overseer').length; });
-                    if (!$rows.length) return;
-                    processedTable = $table[0];
-                    editorObserver.disconnect();
-                    $rows.removeClass('sk-oversee-unavailable sk-oversee-other-section');
+                    const rows = $rows.get();
+                    if (!rows.length || (processedRows && rows.every(row => processedRows.has(row)))) return;
+                    observer.disconnect();
+                    processedRows = new Set(rows);
+                    restoreEditorList?.();
+                    restoreEditorList = filterEditorRI($rows.first().parent(), getSITitleWords());
+                    observer.observe(dialog, options);
+                    if (!selectFirstApproval || reusingTable) return;
+                    selectFirstApproval = false;
                     let rowEmail = row => $(row).find('td').eq(1).text().trim().toLowerCase();
                     let $available = $rows.filter(function () {
                         let count = parseInt($(this).find('td').eq(4).text().trim(), 10); return Number.isFinite(count) && count < 3;
                     });
                     let emails = $('#maincol div.decisionHistory').filter(function () { return /Decision Type:\s*First Approval\b/.test($(this).text()); })
                         .map(function () { return $(this).find('a[href^="mailto:"]').first().text().trim().toLowerCase(); }).get();
-                    let $matchRow = $();
                     for (let email of emails) {
-                        $matchRow = $available.filter(function () { return rowEmail(this) === email; }).first();
-                        if ($matchRow.length) break;
+                        const editor = $available.filter(function () { return rowEmail(this) === email; }).first().find('a.select-overseer')[0];
+                        if (editor) { editor.click(); return; }
                     }
-                    if (autoSelect && $matchRow.length) $matchRow.find('a.select-overseer')[0].click();
-                    autoSelect = false;
-                    // 原站校验成功会关闭弹窗；不能选中时，下方候选表仍可继续选择。
-                    let candidateEmails = new Set(SK_SectionCandidatesMap[detectSection()] || []);
-                    // 自动打开默认按 Section；手动 Choose Editor 展示所有未满 3 个 SI 的编辑。
-                    if (sectionOnly && $available.filter(function () { return candidateEmails.has(rowEmail(this)); }).length) {
-                        $rows.each(function () { $(this).toggleClass('sk-oversee-other-section', !candidateEmails.has(rowEmail(this))); });
-                    }
-                    filterEditorRI(getSITitleWords());
-                    // 自动打开和手动点击的请求可能交错返回，每次替换表格都沿用最后一次的模式。
-                    editorObserver.observe(document.getElementById('select-ebm-for-oversee'), { childList: true, subtree: true });
-                });
-                editorObserver.observe(document.getElementById('select-ebm-for-oversee'), { childList: true, subtree: true });
-            });
-            window.addEventListener('pagehide', function () { editorObserver?.disconnect(); });
-            if ($("#selectEBMForOversee").length) runAutoDetect();
-            $("#autoDetectEBM").on("click", runAutoDetect);
-            // 在 form_decision 中添加手动触发 Choose Editor + 高亮匹配的链接
-            if ($("#form_decision").length && $("#selectEBMForOversee").length) {
-                $("#form_decision").append(' <a href="javascript:void(0);" id="sk-choose-editor-link" style="color: #3156A2; cursor: pointer; margin-left: 8px;">[Choose Editor]</a>');
-                $("#sk-choose-editor-link").on("click", function () {
-                    document.getElementById('selectEBMForOversee')?.click();
-                });
+                }
+                observer.observe(dialog, options);
+                updateEditorList(dialog.querySelector('#filter_1')?.closest('table') === previousTable);
             }
-            function runAutoDetect() {
-                let button = document.getElementById('selectEBMForOversee'); if (!button) return;
-                editorAutoSelect = true; button.click();
+            openMatchingEditors(true);
+            $('#autoDetectEBM').on('click', function () { openMatchingEditors(true); });
+            if ($('#form_decision').length && editorButton) {
+                $('#form_decision').append(' <a href="javascript:void(0);" id="sk-choose-editor-link" style="color: #3156A2; cursor: pointer; margin-left: 8px;">[Match Editors]</a>');
+                $('#sk-choose-editor-link').on('click', function () { openMatchingEditors(); });
             }
         } catch (error) { }
     }
@@ -4710,8 +4712,9 @@ function skDecodeResourceText(name) {
 function skAddResourceStyle(name, extraName, id = 'sk-style-' + [name].flat()[0]) {
     const existing = document.getElementById(id);
     if (existing && existing.textContent.trim()) return;
+    const resources = GM_info.script.resources;
     const css = [name, extraName].flat().filter(Boolean).map(resName => {
-        const base = GM_info.script.resources.find(resource => resource.name === resName)?.url || location.href;
+        const base = (Array.isArray(resources) ? resources.find(resource => resource.name === resName)?.url : resources?.[resName]) || location.href;
         return skDecodeResourceText(resName).replace(/url\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^)]*?))\s*\)/gi, (match, double, single, plain) => {
             const url = (double ?? single ?? plain).trim();
             return !url || /^(?:data:|blob:|#)/i.test(url) ? match : 'url("' + new URL(url, base).href + '")';
@@ -5416,29 +5419,6 @@ function AddManuscriptSourceErrorbox() {
         });
     })
 }
-
-var SK_SectionCandidatesMap = {
-    'A': ['lkadison@broadpark.no','gigel.militaru@fmi.unibuc.ro','maietti@math.unipd.it','thomas.tucker@rochester.edu','cristina.sernadas@tecnico.ulisboa.pt'],
-    'B': ['ggerla@unisa.it','eric.grinberg@umb.edu','jhh8@cornell.edu','alexander.kasprzyk@warwick.ac.uk'],
-    'C': ['tomasd@us.es','mchen@eitech.edu.cn','amontes@us.es'],
-    'C1': ['serblaza@imm.upv.es','boccardo@mat.uniroma1.it','chengq@maths.ox.ac.uk','sscheng@math.nthu.edu.tw','derfel@bgu.ac.il','zhaosheng.feng@utrgv.edu','kondrat@mathematik.uni-bielefeld.de','congming.li@sjtu.edu.cn','mmei@champlaincollege.qc.ca','mmihailes@yahoo.com',
-           'lni@math.ucsd.edu','wangzhch@lzu.edu.cn'],
-    'C2': ['edward.belbruno@yu.edu','sandra.carillo@uniroma1.it','stefania.cherubini@poliba.it','henar.herrero@uclm.es','danielle.hilhorst@universite-paris-saclay.fr','jinyf@bit.edu.cn','wtli@lzu.edu.cn','hrsun@lzu.edu.cn','weijj@hit.edu.cn'],
-    'C4': ['jjahangi@kent.edu'],
-    'D': ['herminia@unizar.es'],
-    'D1': ['x.mao@strath.ac.uk','chinshan@buffalo.edu','ganastss@memphis.edu','brani@stat.tamu.edu','wangfy@tju.edu.cn','xli82@stevens.edu','mfranco@um.es','guolian.kang@stjude.org','ipinelis@mtu.edu','alba.sofi@unirc.it'],
-    'D2': ['kostas@dpem.tuc.gr','baranyi@sze.hu','xiaojiechen@uestc.edu.cn','irina.perfilieva@osu.cz','aroldan@ugr.es','mjesus.campion@unavarra.es','jalcala@decsai.ugr.es','pasi.luukka@lut.fi','jpaulo@fe.uc.pt','lihait@umsl.edu','pgrzeg@ibspan.waw.pl'],
-    'E': ['tucker.carrington@queensu.ca','estrada@ifisc.uib-csic.es','sjliao@sjtu.edu.cn','geguo@yeah.net','umberto.morbiducci@polito.it','nick.sh.chung@polyu.edu.hk','andre.nicolet@fresnel.fr','lihe-wang@uiowa.edu','yzhang10@nd.edu','lshen03@syr.edu'],
-    'E1': ['wangzhb@lzu.edu.cn','hendrik.richter@htwk-leipzig.de','ahs_zadeh@yahoo.com','yangyunyun@hit.edu.cn','valeriu.beiu@uav.ro','andrej.brodnik@upr.si','beatriz.lopez@udg.edu','eroanes@mat.ucm.es','ryanlhu@um.edu.mo','miura.kenjiro@shizuoka.ac.jp',
-           'manuelchica@ugr.es','michal.baczynski@us.edu.pl','cerquide@iiia.csic.es','ltorgo@dal.ca','gtsek@ct.aegean.gr','pmat@math.tecnico.ulisboa.pt','cyanez@cic.ipn.mx','skala@kiv.zcu.cz','giovanni.squillero@polito.it','catalin.stoean@fmi.unibuc.ro',
-           'chxuwh@swu.edu.cn','zhengxiangtao@opt.cn','zxh@fudan.edu.cn','robin.hankin@aut.ac.nz','emilio.turco@uniss.it','r_caballero@uma.es','pnelson@ltu.edu','mehdi.salimi@mcmaster.ca','zsh@amss.ac.cn','x.zeng@manchester.ac.uk',
-           'tollis@csd.uoc.gr','gianluigi.greco@unical.it','mehdi.toloo@vsb.cz','liguo@rutgers.edu','jean-francois.remacle@uclouvain.be','osan@utk.edu','rayteam@yeah.net','siarry@u-pec.fr','wangxy@dlut.edu.cn','marina.andrade@iscte.pt'],
-    'E2': ['xbli@csu.edu.cn','zhuang@iop.uni-hannover.de','rmagin@uic.edu','hcyan@ecust.edu.cn','j.r.banerjee@city.ac.uk','huangxia_qd@126.com','zhaolin1585@163.com','tinh.buiquoc@gmail.com','chunyin@uestc.edu.cn','josep.masdemont@upc.edu',
-           'lin_peng@csu.edu.cn','santolo.meo@unina.it','wangh6@ornl.gov','mcszhtsh@mail.sysu.edu.cn'],
-    'E3': ['li.shen@pennmedicine.upenn.edu','mxz721106@sdust.edu.cn','mkulenovic@uri.edu','sochen@math.tau.ac.il','tianhai.tian@sci.monash.edu.au'],
-    'E4': ['antoniad@lpthe.jussieu.fr','t.fokas@damtp.cam.ac.uk','grigo@unt.edu','gts@physics.uoc.gr','tarasov@theory.sinp.msu.ru','polyanin@ipmnet.ru','michael.s.zhdanov@gmail.com','ratiu@sjtu.edu.cn','yazad@phys.uni-sofia.bg','vdodonov@fis.unb.br'],
-    'E5': ['luca.passalacqua@uniroma1.it','youri.kabanov@univ-fcomte.fr','yaozhong@ualberta.ca','li.xun@polyu.edu.hk','g.peters@hw.ac.uk','wim.schoutens@kuleuven.be']
-};
 
 var SK_CUSTOM_CSS = String.raw`
 #topmenu>ul:has(.sk-susy-tool){align-items:center}#topmenu .sk-susy-tool{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;white-space:nowrap}#topmenu .sk-susy-tool>a{padding:0 6px!important;font-size:13px;line-height:28px}
