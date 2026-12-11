@@ -60,8 +60,10 @@
 // @grant         GM_removeValueChangeListener
 // @grant         GM_xmlhttpRequest
 // @grant         GM_openInTab
+// @grant         GM.openInTab
 // @grant         GM_getTab
 // @grant         GM_saveTab
+// @grant         GM.saveTab
 // @grant         GM_addStyle
 // @grant         GM_getResourceText
 // @grant         GM_getResourceURL
@@ -92,6 +94,7 @@ const SK_WORK_LOGIN_SITES = [
 ];
 const SK_WORK_LOGIN_STATUS_KEYS = SK_WORK_LOGIN_SITES.map(site => 'skWorkLoginStatus_' + site.id);
 const SK_WORK_LOGIN_CREDENTIALS = 'skWorkLoginCredentials';
+const SK_WORK_LOGIN_STAY = /^stay(?:\s|$)/i.test(GM_info.scriptHandler);
 const SK_MRS_FAVORITES = ['Analytics', 'Games', 'Geometry', 'Mathematics', 'MCB', 'Risks', 'IJT', 'Telecom'].map(label => ({ id: String(skGetJid(label)), label }));
 // MDPI Feature Paper 折扣区（1 = Zone I 100%，2 = Zone II ≤50%，3 = Zone III 无折扣），键为 Scopus 国家筛选值的写法（已在 Scopus 中逐一核对；Turkey/Türkiye、Russia/Russian Federation、Libya/Libyan Arab Jamahiriya 在 Scopus 中并存）。
 const SK_COUNTRY_ZONES = new Map([
@@ -5027,30 +5030,50 @@ function skMyAccountOnly() {
 
 function skReadWorkLoginRun(runId) { const run = GM_getValue('skWorkLogin', {}); return run.run && (!runId || run.run === runId) && Array.isArray(run.sites) && Date.now() <= Number(run.until || 0) ? run : null; }
 
+function skOpenWorkLoginTab(url) {
+    const options = { active: false, insert: true };
+    return SK_WORK_LOGIN_STAY && typeof GM.openInTab === 'function' ? GM.openInTab(url, options) : GM_openInTab(url, options);
+}
+
+function skCloseWorkLoginTab(tab) {
+    if (typeof tab?.close === 'function' && !tab.closed) {
+        try { tab.onclose = null; Promise.resolve(tab.close()).catch(() => {}); } catch (_) { }
+    }
+}
+
 function skCheckWorkLoginStatus(siteId, timeout = 6000, signal) {
     const site = SK_WORK_LOGIN_SITES.find(site => site.id === siteId), target = new URL(site.checkUrl || site.url);
+    const method = site.checkType === 'boolean' ? 'GET' : 'HEAD';
     return new Promise(resolve => {
         let request, settled = false;
         const finish = value => { if (!settled) { settled = true; clearTimeout(guard); signal?.removeEventListener('abort', abort); resolve(value); } };
-        const abort = () => { finish(null); request?.abort(); }, guard = setTimeout(abort, timeout + 250);
+        const abort = () => { finish(null); request?.abort?.(); }, guard = setTimeout(abort, timeout + 250);
         if (signal?.aborted) { abort(); return; } signal?.addEventListener('abort', abort, { once: true });
+        function onLoad(res) {
+            if (res.status === 401) { finish(false); return; } if (res.status < 200 || res.status >= 400) { finish(null); return; }
+            const redirect = res.status >= 300, locationHeader = /^location:\s*(.+)$/im.exec(res.responseHeaders || '')?.[1]?.trim();
+            const landing = redirect ? locationHeader : (SK_WORK_LOGIN_STAY && res.responseURL) || res.finalUrl;
+            if (!landing) { finish(null); return; }
+            let finalUrl; try { finalUrl = new URL(landing, target); } catch (_) { finish(null); return; }
+            if (/^(?:auth|login|keycloak)\.mdpi\.(?:com|cn)$|^login\.microsoftonline\.com$/i.test(finalUrl.hostname) ||
+                /\/(?:login|welcome|2fa|mfa)(?:\/|$)/i.test(finalUrl.pathname)) { finish(false); return; }
+            if (finalUrl.origin !== target.origin || (finalUrl.pathname !== (site.checkPath || target.pathname) &&
+                !(site.id === 'mdpi' && window.location.origin === target.origin && finalUrl.pathname === window.location.pathname))) { finish(null); return; }
+            if (site.checkType === 'boolean') { const body = (res.responseText || '').trim(); finish(!redirect && /^(true|false)$/.test(body) ? body === 'true' : null); }
+            // Stay can report the request URL even after following a redirect.
+            else finish(!SK_WORK_LOGIN_STAY || redirect || res.responseURL || finalUrl.href !== target.href ? true : null);
+        }
         try {
+            if (SK_WORK_LOGIN_STAY && window.location.origin === target.origin) {
+                request = new AbortController();
+                fetch(target.href, { method, credentials: 'same-origin', cache: 'no-store', redirect: site.id === 'mdpi' ? 'follow' : 'manual', signal: request.signal }).then(async res => {
+                    onLoad({ status: res.status, responseURL: res.url, responseText: method === 'GET' && res.ok ? await res.text() : '' });
+                }).catch(() => finish(null));
+                return;
+            }
             request = GM_xmlhttpRequest({
-                method:site.checkType === 'boolean' ? 'GET' : 'HEAD',url:target.href,redirect:'manual',timeout,headers:{'Cache-Control':'no-cache'},
-                onload(res) {
-                    if (res.status === 401) { finish(false); return; } if (res.status < 200 || res.status >= 400) { finish(null); return; }
-                    const redirect = res.status >= 300, location = /^location:\s*(.+)$/im.exec(res.responseHeaders || '')?.[1]?.trim();
-                    let finalUrl; try { finalUrl = new URL(redirect ? location : res.finalUrl, target); } catch (_) { finish(null); return; }
-                    if (redirect ? !location : !res.finalUrl) { finish(null); return; }
-                    if (/^(?:auth|login|keycloak)\.mdpi\.(?:com|cn)$|^login\.microsoftonline\.com$/i.test(finalUrl.hostname) ||
-                        /\/(?:login|welcome|2fa|mfa)(?:\/|$)/i.test(finalUrl.pathname)) { finish(false); return; }
-                    // Inspect the first response: no HTML download and no trip through a home page or authentication chain.
-                    if (finalUrl.origin !== target.origin || (finalUrl.pathname !== (site.checkPath || target.pathname) &&
-                        !(site.id === 'mdpi' && window.location.origin === target.origin && finalUrl.pathname === window.location.pathname))) { finish(null); return; }
-                    if (site.checkType === 'boolean') { const text = (res.responseText || '').trim(); finish(!redirect && /^(true|false)$/.test(text) ? text === 'true' : null); }
-                    else finish(true);
-                },
-                onerror: () => finish(null), ontimeout: () => finish(null), onabort: () => finish(null)
+                method, url: target.href, redirect: 'manual', timeout, headers: { 'Cache-Control': 'no-cache' },
+                onload: onLoad, onerror: () => finish(null), ontimeout: () => finish(null), onabort: () => finish(null)
             });
         } catch (_) { finish(null); }
     });
@@ -5106,7 +5129,7 @@ function skOpenWorkLoginHub() {
     }
     function writeStatus(site, state, text) { if (currentRun()) GM_setValue(statusKey(site), { run: run.run, state, text }); }
     function finish(site) {
-        site.serial++; site.job = site.queued = false; setRow(site, 'ok', 'Logged in'); if (site.tab && !site.tab.closed) { site.tab.onclose = null; site.tab.close(); }
+        site.serial++; site.job = site.queued = false; setRow(site, 'ok', 'Logged in'); skCloseWorkLoginTab(site.tab); site.tab = null;
         const current = currentRun(), saved = GM_getValue(statusKey(site), {});
         if (current && current.sites.includes(site.id)) {
             if (saved.run !== run.run || saved.state !== 'ok') writeStatus(site, 'ok', 'Logged in');
@@ -5114,8 +5137,8 @@ function skOpenWorkLoginHub() {
         }
         render();
     }
-    function receive(site) {
-        if (!site.job || !currentRun()) return; const saved = GM_getValue(statusKey(site), {}); if (saved.run !== run.run) return;
+    function receive(site, saved = GM_getValue(statusKey(site), {})) {
+        if (!site.job || !currentRun() || saved?.run !== run.run) return;
         if (saved.state === 'ok') finish(site);
         else if (saved.text) { site.queued = saved.state === 'queued'; setRow(site, site.queued ? 'checking' : saved.state, saved.text); }
     }
@@ -5125,17 +5148,22 @@ function skOpenWorkLoginHub() {
         if (current.owner !== owner || Date.now() - Number(current.heartbeat || 0) >= 2000) GM_setValue('skWorkLogin', { ...current, owner, heartbeat: Date.now() });
         return skReadWorkLoginRun(run.run)?.owner === owner;
     }
-    function launch(site) {
+    async function launch(site) {
         if (!site.job || !site.queued || !coordinate() || (site.tab && !site.tab.closed)) return;
-        site.queued = false; writeStatus(site, 'working', 'Logging in…');
+        const runId = run.run, active = () => !disposed && site.job && currentRun()?.run === runId;
+        site.queued = false; setRow(site, 'working', 'Logging in…'); writeStatus(site, 'working', 'Logging in…'); nextVerify = Date.now() + 3000; render();
+        function unconfirmed() {
+            if (!active()) return;
+            const text = 'Could not confirm automatically. Please open and check.';
+            setRow(site, 'unknown', text); writeStatus(site, 'unknown', text); render();
+        }
         try {
-            site.tab = GM_openInTab('https://www.mdpi.com/?sk-work-login#sk-work-login=' + run.run + ':' + site.id, { active: false, insert: true });
-            if (!site.tab) throw new Error('No login tab');
-            site.tab.onclose = () => {
-                if (!disposed && site.job && currentRun()) { writeStatus(site, 'unknown', 'Could not confirm automatically. Please open and check.'); verify(site); render(); }
-            };
-        } catch (_) { writeStatus(site, 'unknown', 'Could not confirm automatically. Please open and check.'); }
-        nextVerify = Date.now() + 3000; render();
+            const tab = await skOpenWorkLoginTab('https://www.mdpi.com/?sk-work-login#sk-work-login=' + runId + ':' + site.id);
+            if (!tab && !SK_WORK_LOGIN_STAY) { unconfirmed(); return; }
+            if (!active()) { skCloseWorkLoginTab(tab); return; }
+            site.tab = tab;
+            if (typeof tab?.close === 'function') tab.onclose = () => { if (active()) { unconfirmed(); verify(site); } };
+        } catch (_) { unconfirmed(); }
     }
     function verify(site) {
         if (site.check) return site.check.promise;
@@ -5167,7 +5195,7 @@ function skOpenWorkLoginHub() {
         }
         pending().forEach(site => {
             if (site.state === 'unknown') {
-                if (site.tab && !site.tab.closed) { site.tab.onclose = null; site.tab.close(); }
+                skCloseWorkLoginTab(site.tab); site.tab = null;
                 site.queued = true; writeStatus(site, 'queued', 'Logging in…');
             }
             if (!site.check) { if (site.checkedAt && Date.now() - site.checkedAt < 5000) launch(site); else verify(site); }
@@ -5178,7 +5206,7 @@ function skOpenWorkLoginHub() {
         if (systems.some(site => ['susy', 'mailsdb'].includes(site.id) && site.state !== 'ok')) { event.preventDefault(); alert('Please log in to SUSY and MailsDB first!'); }
     });
     if (typeof GM_addValueChangeListener === 'function') {
-        systems.forEach(site => listeners.push(GM_addValueChangeListener(statusKey(site), () => { receive(site); render(); })));
+        systems.forEach(site => listeners.push(GM_addValueChangeListener(statusKey(site), (_, old, value) => { receive(site, value); render(); })));
         listeners.push(GM_addValueChangeListener('skWorkLogin', (_, old, value) => {
             if (value?.run !== run?.run && value?.run && !value.finishedAt && skReadWorkLoginRun(value.run)) restore(value);
         }));
@@ -5191,15 +5219,22 @@ function skOpenWorkLoginHub() {
         if (!currentRun()) {
             pending().forEach(site => { site.job = site.queued = false; site.serial++; setRow(site, 'unknown', 'Unconfirmed, ready to log in'); });
         } else {
-            pending().forEach(receive);
-            if (coordinate() && Date.now() >= nextVerify) { nextVerify = Date.now() + 5000; pending().forEach(verify); }
+            if (!SK_WORK_LOGIN_STAY || !listeners.length) pending().forEach(site => receive(site));
+            if (coordinate() && Date.now() >= nextVerify) {
+                nextVerify = Date.now() + 5000;
+                pending().forEach(site => {
+                    verify(site);
+                    if (SK_WORK_LOGIN_STAY && typeof GM.getValue === 'function') GM.getValue(statusKey(site), {}).then(saved => { if (!disposed) { receive(site, saved); render(); } }, () => {});
+                });
+            }
         }
         render();
     }, 1000);
     const onFocus = () => { if (!document.hidden) systems.filter(site => site.state !== 'ok').forEach(verify); };
     window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus);
     window.addEventListener('pagehide', () => {
-        disposed = true; clearInterval(timer); systems.forEach(site => site.check?.controller.abort()); listeners.forEach(id => GM_removeValueChangeListener(id));
+        disposed = true; clearInterval(timer); systems.forEach(site => site.check?.controller.abort());
+        if (typeof GM_removeValueChangeListener === 'function') listeners.forEach(id => GM_removeValueChangeListener(id));
         window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus);
         const current = currentRun();
         if (current?.owner === owner && !current.finishedAt) GM_setValue('skWorkLogin', { ...current, heartbeat: 0 });
@@ -5208,7 +5243,8 @@ function skOpenWorkLoginHub() {
 }
 
 async function skWorkLoginHelper() {
-    if (window.top !== window || document.getElementById('sk-work-login-page') || typeof GM_getTab !== 'function' || typeof GM_saveTab !== 'function') return;
+    const asyncSaveTab = SK_WORK_LOGIN_STAY && typeof GM.saveTab === 'function';
+    if (window.top !== window || document.getElementById('sk-work-login-page') || typeof GM_getTab !== 'function' || (!asyncSaveTab && typeof GM_saveTab !== 'function')) return;
     const { origin, hostname: host, pathname: path } = location, microsoft = host === 'login.microsoftonline.com', auth = /^(?:auth|login|keycloak)\.mdpi\.(?:com|cn)$/.test(host);
     const localSite = SK_WORK_LOGIN_SITES.find(site => new URL(site.url).hostname === host);
     if (!localSite && !microsoft && !auth) return;
@@ -5217,20 +5253,30 @@ async function skWorkLoginHelper() {
     const saved = readAccount();
     if (!initial && !relogin(saved)) return;
     if (origin === 'https://www.mdpi.com' && /^\/user\/logout(?:\/|$)/.test(path)) { GM_deleteValue('skWorkMdpiRelogin'); return; }
-    const tab = await new Promise(resolve => GM_getTab(resolve));
+    const tab = await new Promise(resolve => GM_getTab(value => resolve(value ?? {}))).catch(() => null);
+    if (!tab) return;
+    const saveTab = async () => asyncSaveTab ? GM.saveTab(tab) : new Promise(resolve => GM_saveTab(tab, resolve));
     const isLaunch = origin === 'https://www.mdpi.com' && path === '/' && new URLSearchParams(location.search).has('sk-work-login');
     if (isLaunch && location.hash) {
         const background = GM_getValue('skWorkMdpiRelogin', null);
         if (relogin(saved) && background?.until > Date.now() && location.hash === '#mdpi-relogin=' + background.id && tab.skWorkRelogin?.background !== background.id) {
             tab.skWorkRelogin = { site: 'mdpi', until: Date.now() + 90_000, background: background.id };
-            GM_saveTab(tab, () => location.replace(SK_WORK_LOGIN_SITES.find(site => site.id === 'mdpi').url)); return;
+            try {
+                await saveTab();
+                if (GM_getValue('skWorkMdpiRelogin', null)?.id === background.id && relogin(readAccount())) location.replace(SK_WORK_LOGIN_SITES.find(site => site.id === 'mdpi').url);
+            } catch (_) { if (GM_getValue('skWorkMdpiRelogin', null)?.id === background.id) GM_deleteValue('skWorkMdpiRelogin'); }
+            return;
         }
         const match = /^#sk-work-login=([^:]+):([a-z0-9]+)$/.exec(location.hash);
         if (match) {
             const site = SK_WORK_LOGIN_SITES.find(site => site.id === match[2]), current = skReadWorkLoginRun(match[1]);
             if (site && current && current.sites.includes(site.id) && (tab.skWorkLogin?.run !== current.run || tab.skWorkLogin?.site !== site.id)) {
                 tab.skWorkLogin = { run: current.run, site: site.id };
-                GM_saveTab(tab, () => { if (skReadWorkLoginRun(current.run)) location.replace(site.url); }); return;
+                try { await saveTab(); if (skReadWorkLoginRun(current.run)) location.replace(site.url); }
+                catch (_) {
+                    if (skReadWorkLoginRun(current.run)) GM_setValue('skWorkLoginStatus_' + site.id, { run: current.run, state: 'unknown', text: 'Could not save login tab state. Please open and check.' });
+                }
+                return;
             }
         }
     }
@@ -5250,12 +5296,12 @@ async function skWorkLoginHelper() {
     const bgReturn = !batch && Boolean(flow.background) && isBgLanding;
     if (!batch && !(relogin(saved) && (mdpiPage || bgReturn || mdpiLogin || mdpiTwoFactor || isEntry || microsoft))) return;
     const visible = element => element && element.getClientRects().length && !element.closest('[aria-hidden="true"]') && getComputedStyle(element).visibility === 'visible';
-    const ready = element => visible(element) && !element.disabled && !element.readOnly;
+    const ready = element => visible(element) && !element.disabled && !element.readOnly && element.getAttribute('aria-disabled') !== 'true';
     const codeInput = 'input[autocomplete="one-time-code"],input[name="_auth_code"],input[name="otp"]';
     const twoFactorInput = 'main input:not([type="hidden"]):not([type="checkbox"]):not([type="submit"]):not([type="button"])';
     const msChallenge = '#idDiv_SAOTCAS_Description,#idDiv_SAOTCC_Description,#idTxtBx_SAOTCC_OTC,#idDiv_SAOTCS_Proofs,.displaySign';
     const needsVerification = () => (mdpiTwoFactor && [...document.querySelectorAll(twoFactorInput)].some(visible)) ||
-        ((microsoft || mdpiLogin) && [...document.querySelectorAll(microsoft ? codeInput + ',' + msChallenge : codeInput)].some(visible));
+        [...document.querySelectorAll(microsoft ? codeInput + ',' + msChallenge : codeInput)].some(visible);
     let lastStatus = '', finished = false, timer, observer, scheduled, checking = false, nextVerify = 0, checkController, submittedAt = 0, notice, dismissed = false;
     const started = Date.now(), currentRun = () => {
         if (!batch) return (Date.now() < flow.until || bgReturn) && relogin(readAccount()) ? flow : null;
@@ -5271,23 +5317,22 @@ async function skWorkLoginHelper() {
         notice?.remove(); report('manual', text);
     }
     function stop() { clearInterval(timer); clearTimeout(scheduled); observer?.disconnect(); checkController?.abort(); notice?.remove(); }
-    function perform(action) {
+    async function perform(action) {
         if (!batch) {
             tab.skWorkRelogin = flow;
             if (flow.background && GM_getValue('skWorkMdpiRelogin', null)?.id === flow.background) GM_setValue('skWorkMdpiRelogin', { id: flow.background, until: Date.now() + 15_000 });
         }
-        GM_saveTab(tab, () => {
-            if (!currentRun()) return;
-            if (!dismissed) {
-                notice?.remove(); const overlay = notice = document.createElement('div');
-                overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:rgba(25,35,45,.35);font:14px Arial,sans-serif;color:#26343d';
-                overlay.innerHTML = `<div style="display:flex;align-items:center;gap:12px;margin:12px;padding:12px 16px;border-radius:8px;background:#fff">
-                <span role="status">SusyModifier is signing you in…</span><button type="button" aria-label="Dismiss sign-in notice" style="font:inherit;cursor:pointer">×</button></div>`;
-                overlay.querySelector('button').addEventListener('click', () => { dismissed = true; overlay.remove(); });
-                document.body.append(overlay); setTimeout(() => overlay.remove(), 2200);
-            }
-            setTimeout(() => { if (currentRun() && !needsVerification()) action(); }, 400);
-        });
+        try { await saveTab(); } catch (_) { reportManual('Could not save login tab state. Please finish signing in here.'); return; }
+        if (!currentRun()) return;
+        if (!dismissed) {
+            notice?.remove(); const overlay = notice = document.createElement('div');
+            overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:rgba(25,35,45,.35);font:14px Arial,sans-serif;color:#26343d';
+            overlay.innerHTML = `<div style="display:flex;align-items:center;gap:12px;margin:12px;padding:12px 16px;border-radius:8px;background:#fff">
+            <span role="status">SusyModifier is signing you in…</span><button type="button" aria-label="Dismiss sign-in notice" style="font:inherit;cursor:pointer">×</button></div>`;
+            overlay.querySelector('button').addEventListener('click', () => { dismissed = true; overlay.remove(); });
+            document.body.append(overlay); setTimeout(() => overlay.remove(), 2200);
+        }
+        setTimeout(() => { if (currentRun() && !needsVerification()) action(); }, 400);
     }
     function fill(input, value) {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -5298,7 +5343,7 @@ async function skWorkLoginHelper() {
         if (current && current.sites.every(id => { const status = GM_getValue('skWorkLoginStatus_' + id, {}); return status.run === run && status.state === 'ok'; })) {
             GM_setValue('skWorkLogin', { ...current, finishedAt: Date.now() });
         }
-        GM_saveTab(tab, () => window.close());
+        saveTab().then(() => window.close(), () => {});
     }
     function inspect() {
         const current = currentRun(); if (!current) { stop(); return; }
@@ -5312,32 +5357,33 @@ async function skWorkLoginHelper() {
         if (mdpiPage || bgReturn) {
             const signIn = !flow.background && !isLaunch && Date.now() - started >= 1200 &&
                 [...document.querySelectorAll('header nav[aria-label="Header actions"] button,header a[href="/user/login"],#topmenu a[href="/user/login"]')]
-                    .find(el => (el.tagName === 'A' || visible(el)) && /^(?:log|sign)\s*in(?:\s*\/\s*sign\s*up)?$/i.test((el.getAttribute('aria-label') || el.textContent).trim()));
+                    .find(el => (ready(el) || (!SK_WORK_LOGIN_STAY && el.tagName === 'A')) && /^(?:log|sign)\s*in(?:\s*\/\s*sign\s*up)?$/i.test((el.getAttribute('aria-label') || el.textContent).trim()));
             const locked = () => GM_getValue('skWorkMdpiRelogin', null)?.until > Date.now();
             if (!checking && Date.now() >= nextVerify && (bgReturn || (signIn && !locked()))) {
                 checking = true; nextVerify = Date.now() + 3000; checkController = new AbortController();
-                skCheckWorkLoginStatus('mdpi', 6000, checkController.signal).then(ok => {
+                skCheckWorkLoginStatus('mdpi', 6000, checkController.signal).then(async ok => {
                     if (!currentRun()) return;
                     if (bgReturn) {
                         if (ok) { if (GM_getValue('skWorkMdpiRelogin', null)?.id === flow.background) GM_deleteValue('skWorkMdpiRelogin'); stop(); window.close(); }
                         return;
                     }
                     if (ok === true) { stop(); return; }
-                    if (ok !== false || locked()) return;
+                    if (locked() || (ok !== false && !(SK_WORK_LOGIN_STAY && ready(signIn)))) return;
                     stop();
                     const id = crypto.randomUUID(), deadline = Date.now() + 90_000;
-                    const touch = () => GM_setValue('skWorkMdpiRelogin', { id, until: Date.now() + 15_000 });
+                    const touch = () => GM_setValue('skWorkMdpiRelogin', { id, until: SK_WORK_LOGIN_STAY ? deadline : Date.now() + 15_000 });
                     const unlock = () => { if (GM_getValue('skWorkMdpiRelogin', null)?.id === id) GM_deleteValue('skWorkMdpiRelogin'); };
                     touch();
                     try {
-                        const worker = GM_openInTab('https://www.mdpi.com/?sk-work-login#mdpi-relogin=' + id, { active: false, insert: true });
-                        if (!worker) { unlock(); return; }
+                        const worker = await skOpenWorkLoginTab('https://www.mdpi.com/?sk-work-login#mdpi-relogin=' + id);
+                        if ((!worker && !SK_WORK_LOGIN_STAY) || !currentRun()) { skCloseWorkLoginTab(worker); unlock(); return; }
+                        if (typeof worker?.close !== 'function') return;
                         let watch, verifying = false;
                         const stopWatch = () => { clearInterval(watch); window.removeEventListener('pagehide', stopWatch); };
                         const closeWorker = () => {
                             if (verifying || worker.closed) return; verifying = true;
                             skCheckWorkLoginStatus('mdpi', 6000).then(loggedIn => {
-                                if (loggedIn && !worker.closed) { worker.onclose = null; stopWatch(); unlock(); worker.close(); }
+                                if (loggedIn && !worker.closed) { stopWatch(); unlock(); skCloseWorkLoginTab(worker); }
                             }).finally(() => { verifying = false; });
                         };
                         worker.onclose = () => { stopWatch(); unlock(); };
@@ -5370,16 +5416,16 @@ async function skWorkLoginHelper() {
         const mailsdbContinue = business && site.id === 'mailsdb' && path === '/reversion/login' && document.querySelector('a#login-current[href="/reversion/login/auth"]');
         const msInput = microsoft && [...document.querySelectorAll('input#i0116,input#i0118')].some(visible);
         const buttons = [...document.querySelectorAll('a,button,[role="button"],input[type="submit"]')];
-        const button = mailsdbContinue || (microsoft ? (msMdpi && !msInput ? buttons.find(el => visible(el) && (email ? el.dataset.testId?.toLowerCase() === email ||
+        const button = (ready(mailsdbContinue) && mailsdbContinue) || (microsoft ? (msMdpi && !msInput ? buttons.find(el => ready(el) && (email ? el.dataset.testId?.toLowerCase() === email ||
             el.innerText?.toLowerCase().split(/\s+/).includes(email) : /@mdpi\.com/i.test(el.textContent || ''))) : null) :
-            document.querySelector('a[href*="/mdpi_keycloak/login"]') ||
-            buttons.find(el => /^(?:Continue as .*@mdpi\.com|(?:Microsoft\s+MDPI|MDPI\s+Microsoft)\s+Authentication)$/i.test((el.textContent || '').trim())));
+            [...document.querySelectorAll('a[href*="/mdpi_keycloak/login"]')].find(ready) ||
+            buttons.find(el => /^(?:Continue as .*@mdpi\.com|(?:Microsoft\s+MDPI|MDPI\s+Microsoft)\s+Authentication)$/i.test((el.textContent || '').trim()) && ready(el)));
         const step = microsoft ? 'msClicked' : mailsdbContinue ? 'continueClicked' : mdpiTwoFactor ? 'twoFactorClicked' : 'entryClicked';
-        if (visible(button) && !button.dataset.skClicked && (batch || !flow[step])) {
+        if (button && !button.dataset.skClicked && (batch || !flow[step])) {
             if (microsoft) flow.msAuth = true;
             if (!batch) flow[step] = true;
             button.dataset.skClicked = '1'; report('working', mailsdbContinue ? 'Finishing MailsDB sign-in…' : 'Authenticating via Microsoft…');
-            perform(() => { if (visible(button)) button.click(); });
+            perform(() => { if (ready(button)) button.click(); });
         } else if (!button && Date.now() - submittedAt >= 3000) {
             if ([...document.querySelectorAll('input[type="password"],#username,#i0116')].some(visible)) reportManual('Please enter your credentials and click Continue');
             else if (Date.now() - started > 15000) report('manual', 'Could not confirm automatically. Please open and check.');
