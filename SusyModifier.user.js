@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name          Susy Modifier
-// @version       6.12.16
+// @version       6.12.21
 // @namespace     https://github.com/synalocey/SusyModifier
 // @description   Susy Modifier
 // @author        SKDAY
@@ -88,8 +88,11 @@
 // ==/UserScript==
 /* globals jQuery, $, GM_config, zingchart, flatpickr */
 
+// Detect the MDPI frontend before Login Hub replaces the page.
+const SK_WORK_MDPI_NEW = location.origin === 'https://www.mdpi.com' && !!document.getElementById('__nuxt');
 const SK_WORK_LOGIN_SITES = [
-    {id:'susy',name:'SUSY',url:'https://susy.mdpi.com/user/sme/status/submitted',checkUrl:'https://susy.mdpi.com/user/get/skype'}, {id:'mdpi',name:'MDPI',url:'https://www.mdpi.com/user/login',checkPath:'/'},
+    {id:'susy',name:'SUSY',url:'https://susy.mdpi.com/user/sme/status/submitted',checkUrl:'https://susy.mdpi.com/user/get/skype'},
+    {id:'mdpi',name:'MDPI',url:'https://www.mdpi.com/?sk-work-login=mdpi',checkUrl:'https://www.mdpi.com/user/login',checkPath:'/'},
     {id:'mailsdb',name:'MailsDB',url:'https://mailsdb.i.mdpi.com/'}, {id:'mrs',name:'MRS 1.0',url:'https://mrs.mdpi.com/statistics',checkUrl:'https://mrs.mdpi.com/login_check_ajax',checkType:'boolean'},
     {id:'attendance',name:'HRMS',url:'https://i.mdpi.cn/team/attendance',checkUrl:'https://i.mdpi.cn/team/hr/person/profile'}, {id:'redmine',name:'Redmine CN',url:'https://redmine.mdpi.cn/',checkUrl:'https://redmine.mdpi.cn/my/account'}
 ];
@@ -2855,8 +2858,13 @@ function onInit() {
 
             let stopWords = ['and','the','for','with','from','into','its','any','all','new','via','using','of','mathematical','mathematics','methods','method','applications','application'];
             function getSITitleWords() {
-                let siTitle = $("div.cell.small-12.medium-6.large-2:contains('Special Issue Title')").next().find("a").first().text().trim();
-                siTitle += ';' + $("div.cell.small-12.medium-6.large-2:contains('Keywords')").next().text().replace(/[\r\n]+/g, ';');
+                const $labels = $('div.cell.small-12.medium-6.large-2');
+                const field = label => $labels.filter((_, el) => el.textContent.includes(label)).next();
+                let siTitle = field('Special Issue Title').find('a').first().text().trim();
+                // .text() 会拼接相邻列表项，在副本中补上关键词分隔符，避免跨项组成短语。
+                const $keywords = field('Keywords').clone();
+                $keywords.find('li, br').before(';');
+                siTitle += ';' + $keywords.text().replace(/[\r\n]+/g, ';');
                 let terms = new Set(), phraseWords = new Set();
                 // 保留原始词序和分隔边界，不能删掉 and/of 后再拼出不存在的短语。
                 let chunks = siTitle.toLowerCase().replace(/[‐‑–—-]/g, ' ').split(/[^a-z0-9\s]+/)
@@ -5045,6 +5053,19 @@ function skCloseWorkLoginTab(tab) {
     }
 }
 
+async function skWorkMdpiLoginUrl() {
+    if (!SK_WORK_MDPI_NEW) return SK_WORK_LOGIN_SITES.find(site => site.id === 'mdpi').checkUrl;
+    // The new site's Sign in button starts authorization on www so the callback can complete the session there.
+    try {
+        const res = await fetch('/api/auth/login', { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(6000) });
+        if (res.ok) {
+            const url = new URL((await res.text()).trim());
+            if (url.origin === 'https://auth.mdpi.com' && url.pathname === '/authorize' && url.searchParams.get('redirect_uri') === location.origin + '/auth/callback') return url.href;
+        }
+    } catch (_) { }
+    return null;
+}
+
 function skCheckWorkLoginStatus(siteId, timeout = 6000, signal) {
     const site = SK_WORK_LOGIN_SITES.find(site => site.id === siteId), target = new URL(site.checkUrl || site.url);
     const method = site.checkType === 'boolean' ? 'GET' : 'HEAD';
@@ -5068,6 +5089,12 @@ function skCheckWorkLoginStatus(siteId, timeout = 6000, signal) {
             else finish(!SK_WORK_LOGIN_STAY || redirect || res.responseURL || finalUrl.href !== target.href ? true : null);
         }
         try {
+            if (siteId === 'mdpi' && SK_WORK_MDPI_NEW) {
+                request = new AbortController();
+                fetch('/api/user', { cache: 'no-store', redirect: 'error', signal: request.signal }).then(res => res.ok ? res.json() : null)
+                    .then(data => finish(typeof data?.isLoggedIn === 'boolean' ? data.isLoggedIn : null), () => finish(null));
+                return;
+            }
             if (SK_WORK_LOGIN_STAY && window.location.origin === target.origin) {
                 request = new AbortController();
                 fetch(target.href, { method, credentials: 'same-origin', cache: 'no-store', redirect: site.id === 'mdpi' ? 'follow' : 'manual', signal: request.signal }).then(async res => {
@@ -5268,6 +5295,8 @@ function skOpenWorkLoginHub() {
 
 async function skWorkLoginHelper() {
     if (window.top !== window || document.getElementById('sk-work-login-page')) return;
+    const launch = location.origin === 'https://www.mdpi.com' && location.pathname === '/' ? new URLSearchParams(location.search).get('sk-work-login') : null;
+    if (launch === 'mdpi') { const url = await skWorkMdpiLoginUrl(); if (url) { location.replace(url); return; } }
     if (!SK_WORK_LOGIN_STAY && (typeof GM_getTab !== 'function' || typeof GM_saveTab !== 'function')) return;
     const { origin, hostname: host, pathname: path } = location, microsoft = host === 'login.microsoftonline.com', auth = /^(?:auth|login|keycloak)\.mdpi\.(?:com|cn)$/.test(host);
     const localSite = SK_WORK_LOGIN_SITES.find(site => new URL(site.url).hostname === host);
@@ -5280,22 +5309,30 @@ async function skWorkLoginHelper() {
     const seqRun = SK_WORK_LOGIN_STAY && initial?.sequential && !initial.finishedAt && initial.activeSite ? initial : null;
     const tab = SK_WORK_LOGIN_STAY ? {} : await new Promise(resolve => GM_getTab(value => resolve(value ?? {}))).catch(() => null);
     if (!tab) return;
-    const isLaunch = origin === 'https://www.mdpi.com' && path === '/' && new URLSearchParams(location.search).has('sk-work-login');
-    if (!SK_WORK_LOGIN_STAY && isLaunch && location.hash) {
+    const isLaunch = launch !== null;
+    if (!SK_WORK_LOGIN_STAY && isLaunch) {
+        // Nuxt temporarily removes the fragment while resolving scroll targets. The original navigation still has it.
+        const hash = location.hash || new URL(performance.getEntriesByType('navigation')[0]?.name || location.href).hash;
         const background = GM_getValue('skWorkMdpiRelogin', null);
-        if (relogin(saved) && background?.until > Date.now() && location.hash === '#mdpi-relogin=' + background.id && tab.skWorkRelogin?.background !== background.id) {
+        if (relogin(saved) && background?.until > Date.now() && hash === '#mdpi-relogin=' + background.id && tab.skWorkRelogin?.background !== background.id) {
             tab.skWorkRelogin = { site: 'mdpi', until: Date.now() + 90_000, background: background.id };
             await new Promise(resolve => GM_saveTab(tab, resolve));
-            if (GM_getValue('skWorkMdpiRelogin', null)?.id === background.id && relogin(readAccount())) location.replace(SK_WORK_LOGIN_SITES.find(site => site.id === 'mdpi').url);
+            const url = await skWorkMdpiLoginUrl();
+            if (url && GM_getValue('skWorkMdpiRelogin', null)?.id === background.id && relogin(readAccount())) location.replace(url);
+            else window.close();
             return;
         }
-        const match = /^#sk-work-login=([^:]+):([a-z0-9]+)$/.exec(location.hash);
+        const match = /^#sk-work-login=([^:]+):([a-z0-9]+)$/.exec(hash);
         if (match) {
             const site = SK_WORK_LOGIN_SITES.find(site => site.id === match[2]), current = skReadWorkLoginRun(match[1]);
             if (site && current && current.sites.includes(site.id) && (tab.skWorkLogin?.run !== current.run || tab.skWorkLogin?.site !== site.id)) {
                 tab.skWorkLogin = { run: current.run, site: site.id };
                 await new Promise(resolve => GM_saveTab(tab, resolve));
-                if (skReadWorkLoginRun(current.run)) location.replace(site.url);
+                const url = site.id === 'mdpi' ? await skWorkMdpiLoginUrl() : site.url;
+                if (skReadWorkLoginRun(current.run)) {
+                    if (url) location.replace(url);
+                    else GM_setValue('skWorkLoginStatus_mdpi', { run: current.run, state: 'unknown', text: 'Could not start MDPI sign-in. Please retry.' });
+                }
                 return;
             }
         }
@@ -5691,8 +5728,8 @@ null}}),h={channelId:"",requestKey:"",readyKey:"",workerHandle:null,readyPromise
 const t=Number(e);return Number.isInteger(t)&&t>1800?t:null}function w(e,t,n,s){if(""===e||null==e||"boolean"==typeof e)return s;const r=Number(e);return Number.isFinite(r)?Math.min(n,Math.max(t,r)):s}function v(e){return Array.from(new Set(e.filter(Boolean)))}function S(e){
 return String(e||"").replace(/\u00a0/g," ").replace(/\s+/g," ").trim()}function x(e){return v((String(e||"").match(m)||[]).map(e=>e.toLowerCase()))}function I(e,t){const n=x(e)[0]||"",s=x(t)[0]||"";if(!n||!s)return!1;if(n===s)return!0;const[r,i]=n.split("@"),[a,o]=s.split(
 "@"),c=r.replace(/\+.*/,"").replace(/[^a-z0-9]/g,""),l=a.replace(/\+.*/,"").replace(/[^a-z0-9]/g,"");return(i===o||i.endsWith(`.${o}`)||o.endsWith(`.${i}`))&&c.length>=3&&c===l}function P(e){const t=/^(?:prof|professor|dr|doctor|mr|mrs|ms|miss|sir|jr|sr|phd|md)$/;return S(
-e).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[’']/g,"").replace(/[^\p{L}\p{N}]+/gu," ").split(" ").filter(e=>e&&!t.test(e))}function j(e,t){const n=P(e),s=P(t);if(!n.length||!s.length)return!1;if(n.join(" ")===s.join(" "))return!0;const[r,i]=n.length<=
-s.length?[n,s]:[s,n];if(r.length<2)return!1;const a=new Set;return r.every(e=>{const t=i.findIndex((t,n)=>!a.has(n)&&(e===t||1===e.length&&t.startsWith(e)||1===t.length&&e.startsWith(t)));return!(t<0||(a.add(t),0))})}function k(e){const t=S(e).replace(
+e).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[’']/g,"").replace(/[^\p{L}\p{N}]+/gu," ").split(" ").filter(e=>e&&!t.test(e))}function k(e,t){const n=P(e),s=P(t);if(!n.length||!s.length)return!1;if(n.join(" ")===s.join(" "))return!0;const[r,i]=n.length<=
+s.length?[n,s]:[s,n];if(r.length<2)return!1;const a=new Set;return r.every(e=>{const t=i.findIndex((t,n)=>!a.has(n)&&(e===t||1===e.length&&t.startsWith(e)||1===t.length&&e.startsWith(t)));return!(t<0||(a.add(t),0))})}function j(e){const t=S(e).replace(
 /This link is disabled\.?/gi,"").replace(/\bBlocked\s+Info\b/gi,"").replace(/\bEdit\s+Reviewer\b/gi,"").replace(/^(?:Info|CRM|Overview:?)\s+/i,"").replace(/\s+Info$/i,"").trim();return!t||/^(?:info|crm|edit|n\/?a|none|null|undefined|unknown|-+|—+)$/i.test(t)||
 /@|https?:\/\//i.test(t)||!/\p{L}/u.test(t)?"":t}function R(e){const t=S(e).replace(/This link is disabled\.?/gi,"").replace(/^Info\s+/i,"").trim();if(!t)return"";const n=t.replace(/^\d+\s*/,"").split(/[,;，；]/).map(e=>S(e.replace(/\b\d{4,6}\b/g,""))).filter(Boolean),s=
 /\b(university|univ\.?|universit\S*|institute|inst\.?|academy|polytechnic|politecnico|hochschule|college|hospital|cnrs|inria|csic|infn|cern|egyetem)\b/i,r=/\b(department|dept\.?|school of|faculty of|college of|laboratory|key lab|division|ministry|group|program)\b/i;
@@ -5707,23 +5744,23 @@ n.findIndex(e=>t.every(t=>e.some(e=>S(e).toLowerCase()===t.toLowerCase())));if(e
 n.getAttribute("href")||n.href||"").match(/\/(?:reivewer\/managment|reviewer\/management)\/edit\/(\d+)/i);if(e)return e[1]}const n=e('[data-auto-load-url*="/list/reviewer/invitations-history/"]',t)[0];return String(n?.getAttribute("data-auto-load-url")||"").match(
 /invitations-history\/(\d+)/i)?.[1]||null}function V(e){return v(String(e||"").split(/\r?\n/).flatMap(e=>g.filter(t=>new RegExp(`^\\s*(?:[-•]\\s*)?${t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}\\s+(?:of|for|in)\\s+\\S`,"i").test(e))))}function B(e){const t=String(e||
 "").toLowerCase();return"grey"===t?"Gray":t?`${t[0].toUpperCase()}${t.slice(1)}`:""}function F(t,n=new Date){const s=N(t),r=Y(s);if(!/Overview:/i.test(r))throw new Error("Info 页面异常");const i=r.search(/Voucher Record|reviewer information:/i),a=S(i>=0?r.slice(0,i):r.slice(
-0,12e3)),o=e('[data-section="reviewer-profile"] a',s).get().find(e=>/Edit\s+Reviewer/i.test(G(e))),c=k(o?e(o).prev("b").text():"")||k(e('[data-section="reviewer-profile"] b',s).first().text())||k(e('[data-section="editors"] b',s).first().text())||k(e(
+0,12e3)),o=e('[data-section="reviewer-profile"] a',s).get().find(e=>/Edit\s+Reviewer/i.test(G(e))),c=j(o?e(o).prev("b").text():"")||j(e('[data-section="reviewer-profile"] b',s).first().text())||j(e('[data-section="editors"] b',s).first().text())||j(e(
 '[data-section="account-info"] b',s).first().text()),l=a.match(/Overview:\s*\S+\s+(?:CRM\s+)?(.+?)\s*\([^)]*\)\s*(?:registered on (?:SUSY|SciProfiles)|is:|$)/i),u=new Map;e('[data-section="submitted-manuscripts"] table tr',s).each((t,n)=>{const s=e(".status",n)[0],r=e(
 ".submission-date",n)[0];if(!s&&!r)return;const i=e(".msid",n).get().map(G).find(e=>e&&!/^Manuscript Summary$/i.test(e))||`sub-${t}`;u.has(i)||u.set(i,{status:G(s),date:r?.getAttribute("title")||G(r)})});const d=Array.from(u.values()),m=d.filter(e=>!/\bwithdrawn\b/i.test(
 e.status)),p=Array.from(r.matchAll(/submitted\s+(\d+)\s+manuscripts?/gi),e=>Number(e[1])).reduce((e,t)=>e+t,0),f=e('[data-section="editors"]',s)[0],h=f?Y({body:f}):"",y=f?g.filter(e=>new RegExp(`\\bis:\\s*${e.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}\\s+(?:of|for|in)\\s+\\S`,
 "i").test(h)):[],w=v(e("[title]",s).get().filter(t=>!e(t).closest("#same-scholar-profile-info, .suspected-same-scholar-container").length).map(e=>B(String(e.getAttribute("title")||"").match(/\bEthics?\s+(Red|Orange|Yellow|Gray|Grey)\s+Card\b/i)?.[1]))),x=e(
-'[data-section="reviewer-profile"] tr',s).get().find(t=>/^Affiliation$/i.test(G(e("th",t)[0]))),I=x?S(G(e("td",x)[0])).replace(/This link is disabled\.?/gi,""):"",P=a.match(/\b(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\b/i)?.[1]||"",{latestYear:j,matched:R}=function(e,t=new Date){
+'[data-section="reviewer-profile"] tr',s).get().find(t=>/^Affiliation$/i.test(G(e("th",t)[0]))),I=x?S(G(e("td",x)[0])).replace(/This link is disabled\.?/gi,""):"",P=a.match(/\b(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\b/i)?.[1]||"",{latestYear:k,matched:R}=function(e,t=new Date){
 const n=t.getFullYear()-(t.getMonth()<3?1:0),s=new Date(t.getTime());s.setHours(23,59,59,999);const r=[];for(const t of e){if(/\bwithdrawn\b/i.test(t.status))continue;const e=t.date instanceof Date?t.date:E(t.date);if(!e||e>s)continue;const i=n-e.getFullYear();i>=0&&i<3&&
-r.push({record:t,index:i})}return{latestYear:n,matched:r}}(m,n),$=Array.from({length:3},(e,t)=>({year:j-t,count:0}));let M=0;for(const{record:e,index:t}of R)$[t].count+=1,/^rejected\b/i.test(e.status)&&(M+=1);return{name:c||k(l?.[1]||""),affiliation:I,orcid:P,submitted:
+r.push({record:t,index:i})}return{latestYear:n,matched:r}}(m,n),$=Array.from({length:3},(e,t)=>({year:k-t,count:0}));let M=0;for(const{record:e,index:t}of R)$[t].count+=1,/^rejected\b/i.test(e.status)&&(M+=1);return{name:c||j(l?.[1]||""),affiliation:I,orcid:P,submitted:
 d.length?m.length:p,rejected:m.filter(e=>/^rejected\b/i.test(e.status)).length,submittedByYear:$,rejectedPastThreeYears:M,reviewed:b(r.match(/reviewed\s+(\d+)\s+manuscripts?/i)?.[1]),scopusId:L(s),reviewerId:D(s),ethicsCards:w,roles:y,roleHistory:y.length>0}}function H(t){
 const n=N(t),s=Y(n),r=e('button,input[type="button"],input[type="submit"],a',n).get().filter(e=>{const t=String(e.getAttribute("style")||"").toLowerCase();return!e.hasAttribute("hidden")&&"true"!==e.getAttribute("aria-hidden")&&
 !/display\s*:\s*none|visibility\s*:\s*hidden/.test(t)&&!/(^|\s)(hide|hidden|d-none)(\s|$)/i.test(String(e.className||""))}).map(e=>S(e.innerText||e.textContent||e.value||"")).filter(Boolean).some(e=>/^Proceed$/i.test(e)),i=/publishers\s+and\s+MEs\s+can\s+add\s+GEs/i.test(s)?
 "not-applicable":r?"yes":"no",a=T(n),o=_(a,["Special Issue","Status"]),c=o.headers.findIndex(e=>/^Status$/i.test(e)),l=o.rows.map(e=>({specialIssue:e[0]||"",journal:e[1]||"",status:c>=0?M(e[c]):"",cells:e})),u=_(a,["Role","Journal","Status"]),d=u.headers.findIndex(
-e=>/^Status$/i.test(e)),m=u.rows.map(e=>({role:e[0]||"",journal:e[1]||"",status:d>=0?M(e[d]):"",cells:e})),p=l.map(e=>e.status).filter(Boolean),f=S(s),h=k(f.match(/Name:\s*(.*?)\s*Title:/i)?.[1]||""),y=S(f.match(
+e=>/^Status$/i.test(e)),m=u.rows.map(e=>({role:e[0]||"",journal:e[1]||"",status:d>=0?M(e[d]):"",cells:e})),p=l.map(e=>e.status).filter(Boolean),f=S(s),h=j(f.match(/Name:\s*(.*?)\s*Title:/i)?.[1]||""),y=S(f.match(
 /Affiliation:\s*(.*?)\s*(?:Homepage:|H-index:|Scilit|Research keywords:|Notes:|----)/i)?.[1]||"").replace(/This link is disabled\.?/gi,"").replace(/^Info\s+/i,"").trim(),w=p.filter(e=>/^accepted\b/.test(e)).length,x=p.filter(e=>/^interested\b/.test(e)).length,I=p.filter(
-e=>/^declined\b/.test(e)).length,P=p.filter(e=>e&&"proposed"!==e).length,j=m.filter(e=>/^(?:online|active|completed|closed|expired|offline|resigned)\b/.test(M(e.status))&&e.journal&&g.some(t=>M(t)===M(e.role))),R=v(e("p,li,td,div",n).get().flatMap(e=>V(G(e)))),$=v([...R,
-...j.map(e=>e.role)]);if(!r&&!/E-?Mail:|Name:|not allowed to invite|Special Issue|publishers\s+and\s+MEs\s+can\s+add\s+GEs/i.test(s))throw new Error("GE 页面异常");return{hasProceed:r,proceedStatus:i,ethicsCards:v(e(".card-badge",n).get().filter(t=>!e(t).closest(
-"#same-scholar-profile-info, .suspected-same-scholar-container").length).map(e=>B(String(e.className||"").match(/\bcard-(red|orange|yellow|gray|grey)\b/i)?.[1]))),name:h,affiliation:y,hIndex:b(f.match(/H-index:\s*(\d+)/i)?.[1],null),scopusId:L(n),roleRows:j,roles:$,
+e=>/^declined\b/.test(e)).length,P=p.filter(e=>e&&"proposed"!==e).length,k=m.filter(e=>/^(?:online|active|completed|closed|expired|offline|resigned)\b/.test(M(e.status))&&e.journal&&g.some(t=>M(t)===M(e.role))),R=v(e("p,li,td,div",n).get().flatMap(e=>V(G(e)))),$=v([...R,
+...k.map(e=>e.role)]);if(!r&&!/E-?Mail:|Name:|not allowed to invite|Special Issue|publishers\s+and\s+MEs\s+can\s+add\s+GEs/i.test(s))throw new Error("GE 页面异常");return{hasProceed:r,proceedStatus:i,ethicsCards:v(e(".card-badge",n).get().filter(t=>!e(t).closest(
+"#same-scholar-profile-info, .suspected-same-scholar-container").length).map(e=>B(String(e.className||"").match(/\bcard-(red|orange|yellow|gray|grey)\b/i)?.[1]))),name:h,affiliation:y,hIndex:b(f.match(/H-index:\s*(\d+)/i)?.[1],null),scopusId:L(n),roleRows:k,roles:$,
 acceptedCount:w,interestedCount:x,declinedCount:I,attemptCount:P,roleHistory:$.length>0}}function O(e){const t=N(e),n=Y(t);if(!/Primary email:|Email:|reviewer/i.test(n))throw new Error("Reviewer 页面异常");return{reviewPastYear:b(n.match(
 /Number of review received in the past year:\s*(\d+)/i)?.[1]),scopusId:L(t),reviewerId:D(t)}}function q(e,t=new Date){const n=_(T(N(e)),["Manuscript ID","Status","Added on"]);if(!n.headers.length)throw new Error("Reviewer 历史页面异常");const s=n.headers.findIndex(
 e=>/^Status$/i.test(e)),r=n.headers.findIndex(e=>/^Added on$/i.test(e));return function(e,t=new Date){const n=e=>/^(?:Accepted|Review received|Report received)\b/i.test(S(e)),s=e.filter(e=>S(e.status)),r=s.filter(e=>n(e.status)),i=s.filter(e=>A(e.addedOn,t)||n(e.status)&&A(
@@ -5736,9 +5773,9 @@ reviewInvitations:u.reduce((e,t)=>e+Number(t[1]||0),0),reviewReports:u.reduce((e
 "object"!=typeof n||!n.authorId)throw new Error("Scopus API 数据不完整。");if(t&&String(n.authorId)!==String(t)&&!n.matchSource)throw new Error("Scopus Author ID 不匹配。");const s=Array.isArray(n.publishedSubjectAreas)?n.publishedSubjectAreas.map(e=>{const t=e.count??
 e.documentCount,n=null==t||""===t?NaN:Number(t);return{code:e.code||"",name:S(e.name||l[e.code]||""),count:Number.isFinite(n)?n:null}}).filter(e=>e.name):[],r="number"==typeof n.hindex||"string"==typeof n.hindex&&""!==n.hindex.trim()?Number(n.hindex):NaN,i=
 Number.isSafeInteger(r)&&r>=0?r:null,a=v([...x(n.emailAddress),...x(n.email),...Array.isArray(n.emailAddresses)?n.emailAddresses.flatMap(x):[]]);return{authorId:String(n.authorId),hIndex:i,documentCount:b(n.documentCount,null),citationCount:b(n.citationCount,null),
-firstPubYear:y(n.firstPubYear),latestPubYear:y(n.latestPubYear),institution:S(n.institution||""),country:S(n.country||""),matchSource:n.matchSource||"",subjects:s,preferredName:k("string"==typeof n.preferredName?n.preferredName:n.preferredName?.full||""),emails:
+firstPubYear:y(n.firstPubYear),latestPubYear:y(n.latestPubYear),institution:S(n.institution||""),country:S(n.country||""),matchSource:n.matchSource||"",subjects:s,preferredName:j("string"==typeof n.preferredName?n.preferredName:n.preferredName?.full||""),emails:
 a}}function K(e){return Boolean(e&&e.ok&&e.data)}function W(e,t,n){if(!K(n))return{needsReview:!1,warning:""};const s=n.data;if("email"===s.matchSource||"orcid"===s.matchSource)return{needsReview:!1,warning:"",emailMatched:!0,nameMatched:!0,scopusEmails:s.emails||[],
-scopusName:s.preferredName||""};const r=v(Array.isArray(s.emails)?s.emails.flatMap(x):[]),i=k(s.preferredName||""),a=v((Array.isArray(t)?t:[t]).map(k)),o=r.some(t=>I(e,t)),c=Boolean(i)&&a.some(e=>j(e,i));return o||c?{needsReview:!1,warning:"",emailMatched:o,nameMatched:c,
+scopusName:s.preferredName||""};const r=v(Array.isArray(s.emails)?s.emails.flatMap(x):[]),i=j(s.preferredName||""),a=v((Array.isArray(t)?t:[t]).map(j)),o=r.some(t=>I(e,t)),c=Boolean(i)&&a.some(e=>k(e,i));return o||c?{needsReview:!1,warning:"",emailMatched:o,nameMatched:c,
 scopusEmails:r,scopusName:i}:{needsReview:!0,warning:"Scopus 身份待核",emailMatched:o,nameMatched:c,scopusEmails:r,scopusName:i}}function Z(...e){return Math.max(0,...e.map(e=>b(e)))}function J(e={}){return{queryMode:"scopus"===e.queryMode||"full"===e.queryMode?e.queryMode:
 "",minimumHIndex:w(e.minimumHIndex,0,500,p.minimumHIndex),subjectName:S(e.subjectName)||p.subjectName,maximumSubjectRank:w(e.maximumSubjectRank,1,50,p.maximumSubjectRank),minimumSubjectPercentage:w(e.minimumSubjectPercentage,0,100,p.minimumSubjectPercentage),
 maximumRejectionRate:w(e.maximumRejectionRate,0,100,p.maximumRejectionRate),minimumRejectionRateSubmissions:w(e.minimumRejectionRateSubmissions,1,500,p.minimumRejectionRateSubmissions),minimumSubmissionsPastThreeYears:w(e.minimumSubmissionsPastThreeYears??
@@ -5749,16 +5786,16 @@ minimumRecentMails:w(e.minimumRecentMails,1,500,p.minimumRecentMails),recentMail
 return"function"==typeof skScopusSubjectShare?skScopusSubjectShare(e,t):e>0&&t>0?Math.min(100,100*e/t):null}function ee(e={},t={},n="full"){const s=J(t),r=K(e.info)?e.info.data:{},i=K(e.ge)?e.ge.data:{},a=K(e.reviewer)?e.reviewer.data:{},o=K(e.reviewerHistory)?
 e.reviewerHistory.data:{},c=K(e.mail)?e.mail.data:{},l=K(e.scopus)?e.scopus.data:{};let u="unknown";"scopus"!==n&&(e.ge?.pending?u="pending":K(e.ge)&&(u=["yes","no","not-applicable"].includes(i.proceedStatus)?i.proceedStatus:i.hasProceed?"yes":"no"));const d=K(e.mail),m=K(
 e.reviewerHistory),p=Z(r.submitted,c.authorSubmissions),g=Array.isArray(r.submittedByYear)&&3===r.submittedByYear.length?r.submittedByYear:null,f=null===g?null:g.reduce((e,t)=>e+t.count,0),h=null===f?null:b(r.rejectedPastThreeYears,0),w=h,x=null!==f&&f>0?h/f:null,I=Z(
-r.reviewed,c.reviewReports,o.acceptedCount),P=!e.reviewerHistory?.pending&&"未找到 Reviewer ID"===e.reviewerHistory?.error,j=m?b(o.acceptedPastYearCount):Z(a.reviewPastYear,o.acceptedPastYearCount),k=m?b(o.invitationPastYearCount):P?j:null,$=k>0?j/k:null;let M=null,C=null;
+r.reviewed,c.reviewReports,o.acceptedCount),P=!e.reviewerHistory?.pending&&"未找到 Reviewer ID"===e.reviewerHistory?.error,k=m?b(o.acceptedPastYearCount):Z(a.reviewPastYear,o.acceptedPastYearCount),j=m?b(o.invitationPastYearCount):P?k:null,$=j>0?k/j:null;let M=null,C=null;
 if(K(e.scopus)&&Array.isArray(l.subjects)&&l.subjects.length){const e=l.subjects.findIndex(e=>S(e?.name).toLowerCase()===s.subjectName.toLowerCase());M=e<0?1/0:e+1,e>=0&&(C=X(l.subjects[e].count,l.documentCount))}const E=s.minimumSubjectPercentage>0,A=E&&null!==C&&C<
 s.minimumSubjectPercentage,N=E&&null===C&&Number.isFinite(M),Y=A?"学科比例低":N?"缺学科比例":"",G=v([...r.roles||[],...i.roles||[],...c.roles||[]]),T=Boolean(r.roleHistory||i.roleHistory||c.roleHistory),_=b(i.acceptedCount),L=b(i.interestedCount),D=b(i.attemptCount),V=b(
 c.recentMailCount),B=y(l.firstPubYear),F=y(l.latestPubYear),H=(new Date).getFullYear();let O=0;const q=[],U=[];"scopus"!==n&&(s.submissionScore>0&&null!==f&&f>=s.minimumSubmissionsPastThreeYears&&(O+=s.submissionScore,q.push(`近3年投稿合计 ${f} 篇 +${s.submissionScore}`)),
-s.reviewScore>0&&j>=s.minimumReviewsPastYear&&k>0&&100*j>=k*s.minimumReviewAcceptRate&&(O+=s.reviewScore,q.push(`近1年审稿 ${j}/${k} (${Math.round(100*$)}%) +${s.reviewScore}`)),s.geRoleScore>0&&(T||_>0)&&(O+=s.geRoleScore,q.push(`${_>0?"GE Accepted":
+s.reviewScore>0&&k>=s.minimumReviewsPastYear&&j>0&&100*k>=j*s.minimumReviewAcceptRate&&(O+=s.reviewScore,q.push(`近1年审稿 ${k}/${j} (${Math.round(100*$)}%) +${s.reviewScore}`)),s.geRoleScore>0&&(T||_>0)&&(O+=s.geRoleScore,q.push(`${_>0?"GE Accepted":
 "有 MDPI 任职"} +${s.geRoleScore}`)),s.geInterestScore>0&&L>0&&(O+=s.geInterestScore,q.push(`GE Interested +${s.geInterestScore}`)),s.recentMailScore>0&&V>=s.minimumRecentMails&&(O+=s.recentMailScore,q.push(`近${s.mailLookbackDays}天来信 ${V} 封 +${s.recentMailScore}`)),
 s.inactivePubPenalty>0&&K(e.scopus)&&null!==F&&H-F>=s.inactivePubYears&&(O-=s.inactivePubPenalty,q.push(`近${s.inactivePubYears}年无发文 (${F}) -${s.inactivePubPenalty}`)),D>=s.inactiveInviteLimit&&!_&&!L&&(s.inactiveInvitePenalty>0?(O-=s.inactiveInvitePenalty,q.push(
 `GE 邀 ${D} 次无接受/意向 -${s.inactiveInvitePenalty}`)):U.push(`GE 邀 ${D} 次未接受`)));const z=v([...r.ethicsCards||[],...i.ethicsCards||[]]),W=l.institution||R(i.affiliation||r.affiliation)||S(i.affiliation||r.affiliation||""),ee=l.country||"",te=Q(O),ne=c.latestMail?
 String(c.latestMail).trim().split(/\s+/)[0]:null,se={submissions:p,rejectedSubmissions:w,rejectedPastThreeYears:h,rejectionRate:x,submissionsByYear:g,submissionsPastThreeYears:f,reviews:I,reviewInvitations:m||d||P?Z(o.invitationCount,c.reviewInvitations,I):null,
-reviewPastYear:j,reviewPastYearInvitations:k,reviewPastYearRate:$,recentMails:V,latestMail:ne,attempts:D,accepted:_,interested:L,declined:b(i.declinedCount),roles:G,ethicsCards:z,institution:W,country:ee,firstPubYear:B,latestPubYear:F,score:"scopus"===n?null:O,scoreCode:te,
+reviewPastYear:k,reviewPastYearInvitations:j,reviewPastYearRate:$,recentMails:V,latestMail:ne,attempts:D,accepted:_,interested:L,declined:b(i.declinedCount),roles:G,ethicsCards:z,institution:W,country:ee,firstPubYear:B,latestPubYear:F,score:"scopus"===n?null:O,scoreCode:te,
 scoreReasons:q,notes:U,hIndex:Number.isFinite(l.hIndex)?l.hIndex:null,subjectName:s.subjectName,subjectRank:M,subjectPercentage:C,subjectPercentageUnknown:N,subjectPercentageReason:Y,subjects:Array.isArray(l.subjects)?l.subjects.map(e=>e.name):[],subjectDetails:
 Array.isArray(l.subjects)?l.subjects:[],scopusDocumentCount:l.documentCount,scopusMatchSource:l.matchSource||"",geProceed:"yes"===u||"no"!==u&&null,geProceedStatus:u,hardGateFailures:{proceed:"no"===u,ethicsCard:z.length>0,hIndex:Number.isFinite(l.hIndex)&&l.hIndex<
 s.minimumHIndex,subject:null!==M&&M>s.maximumSubjectRank,subjectPercentage:A,rejectionRate:null!==f&&f>=s.minimumRejectionRateSubmissions&&100*h>f*s.maximumRejectionRate}};return{config:s,metrics:se,info:r,ge:i,mail:c}}function te(e,t={}){const n=e.sources||{},{metrics:s}=
@@ -5801,7 +5838,7 @@ me().then(()=>{if(!l){h.requests.set(i,{requestId:i,query:s,authorId:s.susyScopu
 (s.className=t),""!==n&&(s.textContent=n),s}function we(e,t){for(const n of t.filter(Boolean))e.appendChild(ye("div","ges-line",n))}function ve(e,t,n="",s=""){const r=ye("a",n,e);return r.href=t,r.target="_blank",r.rel="noopener noreferrer",s&&(r.title=s),r}function Se(e,t){
 const n="scopus"===t.mode,s=t.progress||{},r=t.pending||n||"eligible"!==t.decision.code?"":` ${t.decision.scoreCode||""}`;e.className=t.pending?"ges-row pending":n?"ges-row":`ges-row ${t.decision.code}${r}`,t.scopusIdentity?.needsReview&&e.classList.add(
 "ges-identity-review"),e.replaceChildren();const i=t.decision.metrics,a=ye("td");!t.pending&&n||a.appendChild(ye("span",`ges-badge ${t.decision.code}`,t.decision.label));const o=ye("td");if(n)o.textContent="—";else{const e=Boolean(s.activity||s.history||s.scopus),n=
-t.decision.score??i.score??0,r=t.decision.scoreCode||i.scoreCode||"score-zero";o.appendChild(ye("span",`ges-badge ${r}`,`${n} 分${e?"…":""}`))}const c=ye("td"),l=k(t.name)||(t.pending?"":"[Unknown]");l&&(c.appendChild(t.urls?.infoLink?ve(l,t.urls.infoLink,"ges-name-link"):
+t.decision.score??i.score??0,r=t.decision.scoreCode||i.scoreCode||"score-zero";o.appendChild(ye("span",`ges-badge ${r}`,`${n} 分${e?"…":""}`))}const c=ye("td"),l=j(t.name)||(t.pending?"":"[Unknown]");l&&(c.appendChild(t.urls?.infoLink?ve(l,t.urls.infoLink,"ges-name-link"):
 ye("strong","",l)),c.appendChild(ye("br")));const m=ye("span","ges-email",t.email),p=ye("span","ges-copy-tip");if(m.title="点击复制",m.addEventListener("click",()=>{const e=globalThis.navigator?.clipboard,n=(e,t)=>{p.textContent=e,p.style.color=t,setTimeout(()=>{
 p.textContent=""},1500)};if(e&&"function"==typeof e.writeText)try{Promise.resolve(e.writeText(t.email)).then(()=>n("✓","#1e8e3e")).catch(()=>n("复制失败","#d93025"))}catch(e){n("复制失败","#d93025")}else n("复制失败","#d93025")}),c.append(m,p),i.institution||i.country){
 const e=ye("div","ges-affil");if(i.institution){const t=ye("span","",i.institution),n="function"==typeof skGetUniv?skGetUniv(i.institution):null;n?.color&&(t.style.backgroundColor=n.color,"#111111"===n.color&&(t.style.color="#fff")),e.appendChild(t)}if(i.country){
@@ -5811,35 +5848,37 @@ i.institution&&e.append(" · ");const t="undefined"!=typeof SK_COUNTRY_ZONES&&SK
 i.hIndex,t.urls?.scopusProfile||"",u[i.scopusMatchSource]||""],[x,i.hardGateFailures?.subject||i.hardGateFailures?.subjectPercentage,null===i.subjectRank||i.subjectPercentageUnknown,"",""]];n||I.unshift([h,i.hardGateFailures?.proceed,"unknown"===f,"",""]);for(const[e,t,n,s,
 r]of I){const i=ye("div","ges-line"+(t?" ges-fail":n?" ges-unknown":""));s?i.appendChild(ve(e,s,"ges-gate-link",r)):i.textContent=e,g.appendChild(i)}const P=ye("td","ges-subjects");i.subjects.length?(i.subjectDetails?.length?i.subjectDetails:i.subjects.map(e=>({name:
 e}))).slice(0,5).forEach((e,t)=>{const n=X(e.count,i.scopusDocumentCount),s=e.count>0?` (${e.count}${null===n?"":`, ${n.toFixed(0)}%`})`:"",r=ye("div","ges-line",`#${t+1} ${e.name}${s}`);t+1===i.subjectRank&&(r.style.fontWeight="bold"),P.appendChild(r)}):P.textContent=
-s.scopus?"…":"—";const j=ye("td");if("scopus"===t.mode)j.textContent="—";else{const e=Boolean(s.activity),t=e?"…":"",n=null===i.submissionsPastThreeYears?e?"…":"?":`${i.submissionsPastThreeYears>0?Math.round(100*i.rejectionRate):
+s.scopus?"…":"—";const k=ye("td");if("scopus"===t.mode)k.textContent="—";else{const e=Boolean(s.activity),t=e?"…":"",n=null===i.submissionsPastThreeYears?e?"…":"?":`${i.submissionsPastThreeYears>0?Math.round(100*i.rejectionRate):
 0}% (${i.rejectedPastThreeYears}/${i.submissionsPastThreeYears})${t}`,r=null===i.reviewPastYearInvitations?e?"…":`? (${i.reviewPastYear}/?)`:`${i.reviewPastYearInvitations>0?Math.round(100*i.reviewPastYearRate):0}% (${i.reviewPastYear}/${i.reviewPastYearInvitations})${t}`,
 a=ye("span","ges-submissions",`近3年投稿 ${i.submissionsByYear?i.submissionsByYear.map(e=>e.count).join(" | ")+t:e?"… | … | …":"? | ? | ?"}`);a.title=i.submissionsByYear?["从左到右: 最近到最远",...i.submissionsByYear.map(e=>`${e.year}年: ${e.count}篇`),
-`近3年合计: ${i.submissionsPastThreeYears}篇`].join("\n"):e?"逐年投稿数据查询中（从左到右: 最近到最远）":"缺少逐年投稿数据（从左到右: 最近到最远）";const o=ye("div","ges-line"+(i.hardGateFailures?.rejectionRate?" ges-fail":""));o.append(a,` · 拒稿率: ${n}`),j.appendChild(o),
-we(j,[`近1年审稿同意率: ${r}`,`来信 ${i.recentMails}${t}${i.latestMail?` · ${i.latestMail}`:""}`])}const R=ye("td");if("scopus"===t.mode)R.textContent="—";else{const e=Boolean(s.history),t=e?"…":"";we(R,[`GE Invited ${i.attempts}${t} 次`,
+`近3年合计: ${i.submissionsPastThreeYears}篇`].join("\n"):e?"逐年投稿数据查询中（从左到右: 最近到最远）":"缺少逐年投稿数据（从左到右: 最近到最远）";const o=ye("div","ges-line"+(i.hardGateFailures?.rejectionRate?" ges-fail":""));o.append(a,` · 拒稿率: ${n}`),k.appendChild(o),
+we(k,[`近1年审稿同意率: ${r}`,`来信 ${i.recentMails}${t}${i.latestMail?` · ${i.latestMail}`:""}`])}const R=ye("td");if("scopus"===t.mode)R.textContent="—";else{const e=Boolean(s.history),t=e?"…":"";we(R,[`GE Invited ${i.attempts}${t} 次`,
 `accepted ${i.accepted}${t} · interested ${i.interested}${t} · declined ${i.declined}${t}`,i.roles.length?`任职：${i.roles.join(" / ")}${t}`:e?"任职：…":"任职：无"])}const $=ye("td");if(t.scopusIdentity?.warning&&$.appendChild(ye("div","ges-line ges-identity-warning",
 t.scopusIdentity.warning)),t.pending||!n){for(const e of t.decision.gateReasons||[])$.appendChild(ye("div","ges-line "+(t.decision.hardGateFailed?"ges-reason-fail":"ges-reason-review"),e));for(const e of t.decision.scoreReasons||[])$.appendChild(ye("div","ges-line "+(
 /-\d+$/.test(e)?"ges-reason-minus":"ges-reason-plus"),e));we($,i.notes||(t.decision.gateReasons||t.decision.scoreReasons?[]:t.decision.reasons))}else if(i.ethicsCards?.length&&$.appendChild(ye("div","ges-line ges-reason-fail",`Ethics ${i.ethicsCards.join("/")} Card`)),
-i.subjectPercentageReason){const e=i.hardGateFailures?.subjectPercentage?"ges-reason-fail":"ges-reason-review";$.appendChild(ye("div",`ges-line ${e}`,i.subjectPercentageReason))}e.append(a,o,c,g,P,j,R,$)}function xe(e=1/0,t=1/0,n=1e3){if(e===1/0&&t===1/
+i.subjectPercentageReason){const e=i.hardGateFailures?.subjectPercentage?"ges-reason-fail":"ges-reason-review";$.appendChild(ye("div",`ges-line ${e}`,i.subjectPercentageReason))}e.append(a,o,c,g,P,k,R,$)}function xe(e=1/0,t=1/0,n=1e3){if(e===1/0&&t===1/
 0)return e=>Promise.resolve().then(e);const s=Math.max(1,Math.floor(b(e,1))),r=t===1/0?1/0:Math.max(1,Math.floor(b(t,1))),i=Math.max(1,Math.floor(b(n,1e3))),a=[],o=[];let c=0,l=null;function u(){null!==l&&(clearTimeout(l),l=null);const e=Date.now();for(;o.length&&o[0]<=e-i;
 )o.shift();for(;a.length&&c<s&&o.length<r;){const e=a.shift();o.push(Date.now()),c+=1,Promise.resolve().then(e.task).then(e.resolve,e.reject).finally(()=>{c-=1,u()})}a.length&&c<s&&o.length>=r&&(l=setTimeout(u,Math.max(1,o[0]+i-Date.now())))}return e=>new Promise((t,n)=>{
-a.push({task:e,resolve:t,reject:n}),u()})}function Ie(n){if(e("#ges-panel").length)return;e("#ges-style").length||e('<style id="ges-style">').text("#ges-panel{margin-top:1.25rem;color:inherit}#ges-panel *{box-sizing:border-box}.ges-field label{display:block;font-weight:650;\
-margin-bottom:.32rem}.ges-field input,.ges-field textarea,#ges-mode{width:100%;border:1px solid #aeb7c2;border-radius:5px;padding:.5rem .6rem;background:#fff;color:#17212b}.ges-field textarea{min-height:5.5rem;resize:vertical;\
-font-family:ui-monospace,SFMono-Regular,Consolas,monospace;line-height:1.4}.ges-params{margin-top:.6rem}.ges-params summary{cursor:pointer;font-weight:650;user-select:none}.ges-param-section{margin-top:.5rem;padding:.55rem .7rem;border:1px solid #d8e0e8;border-radius:6px;\
-background:#f8fafc}.ges-param-head{display:flex;align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap;margin-bottom:.42rem}.ges-param-title{font-weight:700;font-size:.83rem;color:#1e293b}.ges-param-sub{font-weight:400;font-size:.76rem;color:#64748b;\
-margin-left:.35rem}.ges-gate-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.42rem 1rem}.ges-gate-item{display:inline-flex;align-items:center;gap:.28rem;font-size:.81rem;color:#1e293b;white-space:nowrap}.ges-gate-item label{display:inline !important;\
-margin:0 !important;font-weight:600;font-size:.81rem;line-height:1.25;color:#1e293b}.ges-rule-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(24.5rem,1fr));gap:.34rem .6rem}.ges-rule-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;\
-padding:.26rem .5rem;border:1px solid #e2e8f0;border-radius:5px;background:#fff;font-size:.81rem;line-height:1.28}.ges-rule-label{color:#1e293b;min-width:0}.ges-rule-note{color:#64748b;font-size:.75rem;margin-left:.22rem}.ges-rule-ctrl{display:inline-flex;\
-align-items:center;gap:.32rem;white-space:nowrap;flex-shrink:0;margin-left:auto;color:#334155;font-size:.79rem}#ges-panel input.ges-num{display:inline-block !important;width:3.05rem !important;min-width:0 !important;height:1.5rem !important;min-height:0 !important;\
-margin:0 !important;padding:.08rem .24rem !important;border:1px solid #aeb7c2 !important;border-radius:4px !important;background:#fff !important;color:#17212b !important;font-size:.8rem !important;font-weight:650 !important;line-height:1.2 !important;\
-text-align:center !important;vertical-align:middle !important;box-shadow:none !important}#ges-panel input.ges-num.is-wide{width:3.55rem !important}#ges-panel input.ges-num.is-pts{width:2.55rem !important;font-weight:750 !important}\
-#ges-panel input.ges-num.is-text{width:8.6rem !important;text-align:left !important;padding:0 .38rem !important}.ges-rule-pts{display:inline-flex;align-items:center;gap:.18rem;font-weight:750;white-space:nowrap;padding-left:.36rem;border-left:1px solid #e2e8f0}\
-.ges-rule-row.no-cond .ges-rule-pts{padding-left:0;border-left:0}.ges-rule-pts.is-plus{color:#087f5b}.ges-rule-pts.is-minus{color:#b42318}.ges-btn-sm{padding:.18rem .52rem !important;font-size:.76rem;line-height:1.25}.ges-actions{display:flex;align-items:center;gap:.55rem;\
-flex-wrap:wrap;margin-top:1rem}#ges-mode{width:9.5rem !important;min-width:9.5rem;height:2rem !important;padding:.25rem .6rem !important;line-height:1.25rem !important}.ges-btn{appearance:none;border:1px solid #8c98a5;border-radius:5px;padding:.52rem .85rem;background:#fff;\
-color:#23303d;cursor:pointer;font-weight:650}.ges-btn:hover{background:#f0f4f7}.ges-btn.primary{background:#087f5b;border-color:#087f5b;color:#fff}.ges-btn.primary:hover{background:#066b4c}.ges-btn.danger{border-color:#c43d4b;color:#a51f2e}.ges-btn:disabled{opacity:.48;\
-cursor:not-allowed}.ges-status{min-height:1.35rem;color:#495663;font-size:.86rem;margin-left:.25rem}.ges-progress{width:100%;height:.45rem;border-radius:999px;background:#e5e9ee;overflow:hidden;margin-top:.7rem}.ges-progress>span{display:block;height:100%;width:0;\
-background:#087f5b;transition:width .2s ease}.ges-summary{display:flex;align-items:center;gap:.42rem;flex-wrap:wrap;margin:.85rem 0 .6rem}.ges-chip{appearance:none;border:1px solid #cbd5e1;border-radius:999px;padding:.22rem .62rem;font-size:.79rem;font-weight:650;\
-background:#fff;color:#334155;cursor:pointer;line-height:1.3;transition:all .12s ease;margin:0 !important}.ges-chip:hover{background:#f1f5f9;border-color:#94a3b8}.ges-chip.is-active{background:#0f172a;border-color:#0f172a;color:#fff}\
-.ges-chip.is-active.eligible{background:#2b8a3e;border-color:#2b8a3e}.ges-chip.is-active.scopus{background:#3568a8;border-color:#3568a8}.ges-chip.is-active.unsuitable{background:#c92a2a;border-color:#c92a2a}.ges-chip.is-active.review{background:#9c6500;border-color:#9c6500}\
+a.push({task:e,resolve:t,reject:n}),u()})}function Ie(n){if(e("#ges-panel").length)return;e("#ges-style").length||e('<style id="ges-style">').text("#ges-panel{margin-top:1.25rem;color:inherit}#ges-panel *{box-sizing:border-box}#ges-panel>legend{position:relative}\
+#ges-wide{position:absolute;top:50%;right:.25rem;transform:translateY(-50%);padding:.125rem .25rem;border:0;border-radius:4px;background:none;color:inherit;opacity:.72;cursor:pointer}#ges-wide:hover{opacity:1;background:rgba(0,0,0,.08)}#ges-wide svg{display:block;\
+width:1.375rem;height:1.375rem}#ges-panel.is-wide #ges-wide path{transform:scaleX(-1);transform-box:fill-box;transform-origin:center}#container:has(#ges-panel.is-wide){max-width:none}.ges-field label{display:block;font-weight:650;margin-bottom:.32rem}\
+.ges-field input,.ges-field textarea,#ges-mode{width:100%;border:1px solid #aeb7c2;border-radius:5px;padding:.5rem .6rem;background:#fff;color:#17212b}.ges-field textarea{min-height:5.5rem;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;\
+line-height:1.4}.ges-params{margin-top:.6rem}.ges-params summary{cursor:pointer;font-weight:650;user-select:none}.ges-param-section{margin-top:.5rem;padding:.55rem .7rem;border:1px solid #d8e0e8;border-radius:6px;background:#f8fafc}.ges-param-head{display:flex;\
+align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap;margin-bottom:.42rem}.ges-param-title{font-weight:700;font-size:.83rem;color:#1e293b}.ges-param-sub{font-weight:400;font-size:.76rem;color:#64748b;margin-left:.35rem}.ges-gate-bar{display:flex;\
+flex-wrap:wrap;align-items:center;gap:.42rem 1rem}.ges-gate-item{display:inline-flex;align-items:center;gap:.28rem;font-size:.81rem;color:#1e293b;white-space:nowrap}.ges-gate-item label{display:inline !important;margin:0 !important;font-weight:600;font-size:.81rem;\
+line-height:1.25;color:#1e293b}.ges-rule-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(24.5rem,1fr));gap:.34rem .6rem}.ges-rule-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.26rem .5rem;border:1px solid #e2e8f0;\
+border-radius:5px;background:#fff;font-size:.81rem;line-height:1.28}.ges-rule-label{color:#1e293b;min-width:0}.ges-rule-note{color:#64748b;font-size:.75rem;margin-left:.22rem}.ges-rule-ctrl{display:inline-flex;align-items:center;gap:.32rem;white-space:nowrap;flex-shrink:0;\
+margin-left:auto;color:#334155;font-size:.79rem}#ges-panel input.ges-num{display:inline-block !important;width:3.05rem !important;min-width:0 !important;height:1.5rem !important;min-height:0 !important;margin:0 !important;padding:.08rem .24rem !important;\
+border:1px solid #aeb7c2 !important;border-radius:4px !important;background:#fff !important;color:#17212b !important;font-size:.8rem !important;font-weight:650 !important;line-height:1.2 !important;text-align:center !important;vertical-align:middle !important;\
+box-shadow:none !important}#ges-panel input.ges-num.is-wide{width:3.55rem !important}#ges-panel input.ges-num.is-pts{width:2.55rem !important;font-weight:750 !important}#ges-panel input.ges-num.is-text{width:8.6rem !important;text-align:left !important;\
+padding:0 .38rem !important}.ges-rule-pts{display:inline-flex;align-items:center;gap:.18rem;font-weight:750;white-space:nowrap;padding-left:.36rem;border-left:1px solid #e2e8f0}.ges-rule-row.no-cond .ges-rule-pts{padding-left:0;border-left:0}\
+.ges-rule-pts.is-plus{color:#087f5b}.ges-rule-pts.is-minus{color:#b42318}.ges-btn-sm{padding:.18rem .52rem !important;font-size:.76rem;line-height:1.25}.ges-actions{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;margin-top:1rem}#ges-mode{width:9.5rem !important;\
+min-width:9.5rem;height:2rem !important;padding:.25rem .6rem !important;line-height:1.25rem !important}.ges-btn{appearance:none;border:1px solid #8c98a5;border-radius:5px;padding:.52rem .85rem;background:#fff;color:#23303d;cursor:pointer;font-weight:650}\
+.ges-btn:hover{background:#f0f4f7}.ges-btn.primary{background:#087f5b;border-color:#087f5b;color:#fff}.ges-btn.primary:hover{background:#066b4c}.ges-btn.danger{border-color:#c43d4b;color:#a51f2e}.ges-btn:disabled{opacity:.48;cursor:not-allowed}\
+.ges-status{min-height:1.35rem;color:#495663;font-size:.86rem;margin-left:.25rem}.ges-progress{width:100%;height:.45rem;border-radius:999px;background:#e5e9ee;overflow:hidden;margin-top:.7rem}.ges-progress>span{display:block;height:100%;width:0;background:#087f5b;\
+transition:width .2s ease}.ges-summary{display:flex;align-items:center;gap:.42rem;flex-wrap:wrap;margin:.85rem 0 .6rem}.ges-chip{appearance:none;border:1px solid #cbd5e1;border-radius:999px;padding:.22rem .62rem;font-size:.79rem;font-weight:650;background:#fff;\
+color:#334155;cursor:pointer;line-height:1.3;transition:all .12s ease;margin:0 !important}.ges-chip:hover{background:#f1f5f9;border-color:#94a3b8}.ges-chip.is-active{background:#0f172a;border-color:#0f172a;color:#fff}.ges-chip.is-active.eligible{background:#2b8a3e;\
+border-color:#2b8a3e}.ges-chip.is-active.scopus{background:#3568a8;border-color:#3568a8}.ges-chip.is-active.unsuitable{background:#c92a2a;border-color:#c92a2a}.ges-chip.is-active.review{background:#9c6500;border-color:#9c6500}\
 .ges-chip.is-active.score-high{background:#15803d;border-color:#15803d}.ges-chip.is-active.score-3{background:#0c8599;border-color:#0c8599}.ges-chip.is-active.score-2{background:#1d4ed8;border-color:#1d4ed8}.ges-chip.is-active.score-1{background:#7048e8;\
 border-color:#7048e8}.ges-chip.is-active.score-zero{background:#64748b;border-color:#64748b}.ges-chip.is-active.score-neg{background:#9f1239;border-color:#9f1239}.ges-chip-sep{width:1px;height:1.1rem;background:#cbd5e1;margin:0 .15rem}.ges-table-wrap{width:100%;\
 overflow:auto;border:1px solid #d5dbe2;border-radius:7px}.ges-table{width:100%;min-width:80rem;table-layout:fixed;border-collapse:collapse;background:#fff;color:#202a34}.ges-table tr[hidden]{display:none !important}.ges-table th{position:sticky;top:0;z-index:1;\
@@ -5854,7 +5893,8 @@ color:#1a73e8;margin-top:.14rem;line-height:1.1;cursor:pointer;border-bottom:1px
 overflow-wrap:anywhere}.ges-name-link{font-weight:700;color:#111827;text-decoration:underline;text-decoration-color:#94a3b8;text-underline-offset:2px}.ges-name-link:hover{color:#1a73e8;text-decoration-color:#1a73e8}.ges-gate-link{color:inherit;text-decoration:underline;\
 text-decoration-color:currentColor;text-underline-offset:2px}.ges-gate-link:hover{opacity:.78}.ges-line+.ges-line{margin-top:.18rem}.ges-fail{color:#a40e21;background:#ffe4e8;border-left:3px solid #c81e32;border-radius:3px;padding:.12rem .35rem;font-weight:750}\
 .ges-unknown{color:#7a5b16;background:#fff5d6;border-left:3px solid #a77c20;border-radius:3px;padding:.12rem .35rem;font-weight:750}.ges-identity-warning{color:#8a4b08;background:#fff1cc;border-left:3px solid #b36b00;border-radius:3px;padding:.18rem .35rem;font-weight:750}\
-.ges-loading td{color:#687481;font-style:italic}").appendTo(document.head);const s=e('<fieldset id="ges-panel">').html('<legend>GE Invitation Screening</legend><div class="ges-field"><label for="ges-emails">邮箱</label>\
+.ges-loading td{color:#687481;font-style:italic}").appendTo(document.head);const s=e('<fieldset id="ges-panel">').html('<legend>GE Invitation Screening<button type="button" id="ges-wide" title="宽屏模式"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">\
+<rect x="1.75" y="4.25" width="16.5" height="11.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.5 10 7.5 7v6z"/><path d="M15.5 10 12.5 7v6z"/></svg></button></legend><div class="ges-field"><label for="ges-emails">邮箱</label>\
 <textarea id="ges-emails" spellcheck="false" placeholder="scholar1@university.edu"></textarea></div><details class="ges-params"><summary>参数与评分规则</summary><div class="ges-param-section"><div class="ges-param-head"><div class="ges-param-title">\
 硬性门槛<span class="ges-param-sub">任一不达标判「不合适」；Full 模式另要求 GE 可 Proceed、无 Ethics Card</span></div><button type="button" class="ges-btn ges-btn-sm" id="ges-reset-params">恢复默认参数</button></div><div class="ges-gate-bar"><div class="ges-gate-item">\
 <label for="ges-min-h">最低 h-index ≥</label><input id="ges-min-h" class="ges-num" type="number" min="0" max="500"></div><div class="ges-gate-item"><label for="ges-subject">Scopus 学科</label>\
@@ -5888,14 +5928,14 @@ minimumReviewsPastYear:be("minimumReviewsPastYear",p.minimumReviewsPastYear),min
 "geInterestScore",p.geInterestScore),mailLookbackDays:be("mailLookbackDays",p.mailLookbackDays),minimumRecentMails:be("minimumRecentMails",p.minimumRecentMails),recentMailScore:be("recentMailScore",p.recentMailScore),inactivePubYears:be("inactivePubYears",
 p.inactivePubYears),inactivePubPenalty:be("inactivePubPenalty",p.inactivePubPenalty),inactiveInviteLimit:be("inactiveInviteLimit",p.inactiveInviteLimit),inactiveInvitePenalty:be("inactiveInvitePenalty",p.inactiveInvitePenalty)});s.find("#ges-mode").val(""),i(l);const u={
 running:!1,cancelRequested:!1,results:[],resultByEmail:new Map,rowByEmail:new Map,completed:0,total:0,filterVerdict:null,filterScore:null},g=s.find("#ges-start"),h=s.find("#ges-stop"),b=s.find("#ges-export"),y=s.find("#ges-status"),w=s.find("#ges-progress-bar"),v=s.find(
-"#ges-results"),x=s.find("#ges-summary"),I=s.find("#ges-emails");function P(e=""){const t=u.total?Math.round(u.completed/u.total*100):0;w.css("width",`${t}%`),y.text(e||(u.running?`处理中：${u.completed}/${u.total}`:`已完成：${u.completed}/${u.total}`))}function j(){const e=
+"#ges-results"),x=s.find("#ges-summary"),I=s.find("#ges-emails");function P(e=""){const t=u.total?Math.round(u.completed/u.total*100):0;w.css("width",`${t}%`),y.text(e||(u.running?`处理中：${u.completed}/${u.total}`:`已完成：${u.completed}/${u.total}`))}function k(){const e=
 null!==u.filterVerdict||null!==u.filterScore;for(const[t,n]of u.rowByEmail.entries()){if(!e){n.hidden=!1;continue}const s=u.resultByEmail.get(t);if(!s||s.pending){n.hidden=!0;continue}const r=null===u.filterVerdict||s.decision.code===u.filterVerdict,i=null===u.filterScore||
-s.decision.score===u.filterScore;n.hidden=!(r&&i)}}function k(e,t,n,s){const r=ye("button",`ges-chip${n?` ${n}`:""}${t?" is-active":""}`,e);return r.type="button",r.addEventListener("click",s),r}function R(){if(x.empty(),!u.results.length)return;const e={};for(
+s.decision.score===u.filterScore;n.hidden=!(r&&i)}}function j(e,t,n,s){const r=ye("button",`ges-chip${n?` ${n}`:""}${t?" is-active":""}`,e);return r.type="button",r.addEventListener("click",s),r}function R(){if(x.empty(),!u.results.length)return;const e={};for(
 const t of u.results){const n=t.decision.code;e[n]=(e[n]||0)+1}null===u.filterVerdict||e[u.filterVerdict]||(u.filterVerdict=null);const t=new Map;for(const e of u.results){if("scopus"===e.mode)continue;if(null!==u.filterVerdict&&e.decision.code!==u.filterVerdict)continue;
-const n=e.decision.score;Number.isInteger(n)&&t.set(n,(t.get(n)||0)+1)}null===u.filterScore||t.has(u.filterScore)||(u.filterScore=null);const n=null===u.filterVerdict&&null===u.filterScore;x.append(k(`全部 ${u.results.length}`,n,"",()=>{u.filterVerdict=null,u.filterScore=
-null,R(),j()}));for(const t of["eligible","scopus","unsuitable","review"])e[t]&&x.append(k(`${f[t].label} ${e[t]}`,u.filterVerdict===t,t,()=>{u.filterVerdict=u.filterVerdict===t?null:t,R(),j()}));if(t.size){x.append(ye("span","ges-chip-sep"));for(const e of Array.from(
-t.keys()).sort((e,t)=>t-e))x.append(k(`${e} 分 ${t.get(e)}`,u.filterScore===e,Q(e),()=>{u.filterScore=u.filterScore===e?null:e,R(),j()}))}}function $(e){if(!u.running&&u.results.length){for(const t of u.results){if(!t.sources||!Object.keys(t.sources).length)continue;
-t.decision="scopus"===t.mode?ne(t.sources.scopus,e,t.sources.info):te({email:t.email,sources:t.sources},e);const n=u.rowByEmail.get(t.email);n&&Se(n,t)}R(),j()}}g.on("click",async function(){if(u.running)return;const e=a();if(i(e),!e.queryMode)return y.text(
+const n=e.decision.score;Number.isInteger(n)&&t.set(n,(t.get(n)||0)+1)}null===u.filterScore||t.has(u.filterScore)||(u.filterScore=null);const n=null===u.filterVerdict&&null===u.filterScore;x.append(j(`全部 ${u.results.length}`,n,"",()=>{u.filterVerdict=null,u.filterScore=
+null,R(),k()}));for(const t of["eligible","scopus","unsuitable","review"])e[t]&&x.append(j(`${f[t].label} ${e[t]}`,u.filterVerdict===t,t,()=>{u.filterVerdict=u.filterVerdict===t?null:t,R(),k()}));if(t.size){x.append(ye("span","ges-chip-sep"));for(const e of Array.from(
+t.keys()).sort((e,t)=>t-e))x.append(j(`${e} 分 ${t.get(e)}`,u.filterScore===e,Q(e),()=>{u.filterScore=u.filterScore===e?null:e,R(),k()}))}}function $(e){if(!u.running&&u.results.length){for(const t of u.results){if(!t.sources||!Object.keys(t.sources).length)continue;
+t.decision="scopus"===t.mode?ne(t.sources.scopus,e,t.sources.info):te({email:t.email,sources:t.sources},e);const n=u.rowByEmail.get(t.email);n&&Se(n,t)}R(),k()}}g.on("click",async function(){if(u.running)return;const e=a();if(i(e),!e.queryMode)return y.text(
 "请选择 Only H-index 或 Full record。"),void s.find("#ges-mode").trigger("focus");const t=function(e){const t=new Set,n=[];for(const s of String(e||"").match(m)||[]){const e=s.toLowerCase();t.has(e)||(t.add(e),n.push(e))}return{valid:n,ordered:n.map(e=>({value:e}))}}(I.val(
 ));if(!t.valid.length)return y.text("请至少输入一个邮箱。"),void I.trigger("focus");c(e),u.running=!0,me().catch(()=>{}),u.cancelRequested=!1,u.filterVerdict=null,u.filterScore=null,u.results=[],u.resultByEmail.clear(),u.rowByEmail.clear(),u.completed=0,u.total=
 t.valid.length,v.empty(),x.empty(),g.add(b).prop("disabled",!0),h.prop("disabled",!1);for(const e of t.ordered){const t=ye("tr","ges-loading"),n=ye("td","",`正在查询 ${e.value} …`);n.colSpan=8,t.appendChild(n),v.append(t),u.rowByEmail.set(e.value,t)}R(),P(
@@ -5913,10 +5953,10 @@ onload(t){const r=Number(t.status||0);r<200||r>=300?s(new Error(`HTTP ${r||"unkn
 "Tampermonkey 跨域请求权限不可用"))}catch(e){s(e)}})}(d.mail)),U)),w=(async()=>{const t=await f,n=(n=null,s=null,r=!1)=>({email:e,orcid:t.data?.orcid||"",names:[n?.name,t.data?.name],affiliation:n?.affiliation||t.data?.affiliation||"",susyScopusId:n?.scopusId||
 t.data?.scopusId||s?.scopusId||"",skipNameFallback:r}),s=n(null,null,!t.data?.scopusId),r=await he(o(()=>ge(s)),e=>z(e));if(r.ok||"找不到 Scopus 主页"!==r.error)return p("scopus",r);const[i,a]=await Promise.all([h,b]),c=n(i.data,a.data,!1);return Boolean(s.skipNameFallback||
 c.susyScopusId&&c.susyScopusId!==s.susyScopusId||i.data?.name&&S(i.data.name)!==S(t.data?.name)||i.data?.affiliation&&S(i.data.affiliation)!==S(t.data?.affiliation))?p("scopus",await he(o(()=>ge(c)),e=>z(e))):p("scopus",r)})(),v=(async()=>{const n=await f;let s=
-n.data?.reviewerId||null;if(s||(s=(await b).data?.reviewerId||null),!s)return p("reviewerHistory",{ok:!1,data:null,error:"未找到 Reviewer ID"});const i=re(e,t,null,s).reviewerHistory;return g("reviewerHistory",he(ie(i,r),q))})(),[x,I,P,j,k,R]=await Promise.all([f,h,b,y,w,
-v]),$=te({email:e,sources:u},t),M=I.data?.name||x.data?.name||k.data?.preferredName||"",C=W(e,[I.data?.name,x.data?.name],k);return{email:e,name:M,mode:"full",sources:u,urls:d,decision:$,scopusIdentity:C}}(t,e,l,e=>{Se(u.rowByEmail.get(t),e)})}catch(s){n={email:t,name:"",
-mode:e.queryMode,sources:{},urls:{},decision:{code:"review",...f.review,label:"查询失败",reasons:["查询失败"],metrics:ee({},e,e.queryMode).metrics}}}u.resultByEmail.set(t,n),u.results=Array.from(u.resultByEmail.values()),Se(u.rowByEmail.get(t),n),u.completed+=1,R(),j(),P(
-)})),u.results=t.ordered.map(e=>u.resultByEmail.get(e.value)).filter(Boolean),R(),j(),u.running=!1,ue(),g.prop("disabled",!1),h.prop("disabled",!0),b.prop("disabled",0===u.results.length),u.cancelRequested?P(`已停止 ${u.completed}/${u.total}`):P(
+n.data?.reviewerId||null;if(s||(s=(await b).data?.reviewerId||null),!s)return p("reviewerHistory",{ok:!1,data:null,error:"未找到 Reviewer ID"});const i=re(e,t,null,s).reviewerHistory;return g("reviewerHistory",he(ie(i,r),q))})(),[x,I,P,k,j,R]=await Promise.all([f,h,b,y,w,
+v]),$=te({email:e,sources:u},t),M=I.data?.name||x.data?.name||j.data?.preferredName||"",C=W(e,[I.data?.name,x.data?.name],j);return{email:e,name:M,mode:"full",sources:u,urls:d,decision:$,scopusIdentity:C}}(t,e,l,e=>{Se(u.rowByEmail.get(t),e)})}catch(s){n={email:t,name:"",
+mode:e.queryMode,sources:{},urls:{},decision:{code:"review",...f.review,label:"查询失败",reasons:["查询失败"],metrics:ee({},e,e.queryMode).metrics}}}u.resultByEmail.set(t,n),u.results=Array.from(u.resultByEmail.values()),Se(u.rowByEmail.get(t),n),u.completed+=1,R(),k(),P(
+)})),u.results=t.ordered.map(e=>u.resultByEmail.get(e.value)).filter(Boolean),R(),k(),u.running=!1,ue(),g.prop("disabled",!1),h.prop("disabled",!0),b.prop("disabled",0===u.results.length),u.cancelRequested?P(`已停止 ${u.completed}/${u.total}`):P(
 `完成 ${u.completed}/${u.total}`)}),h.on("click",()=>{u.cancelRequested=!0,u.stop?.(),h.prop("disabled",!0),y.text("停止中")}),b.on("click",()=>function(e){const t=`\ufeff${[["Email","Name","Institution","Country","Mode","Verdict","Score","Proceed","h-index",
 "First Pub Year","Latest Pub Year","Subject","Subject Rank","Subject Percentage","Subject Areas","Submissions","Submissions Past Three Years","Submissions By Year (Newest First)","Rejected Past Three Years","Rejection Rate Past Three Years","Reviews Accepted",
 "Review Invitations","Reviews Past Year Accepted","Review Invitations Past Year","Review Acceptance Rate Past Year","Recent Mails","Latest Mail","GE Invitations","GE Accepted","GE Interested","GE Declined","Roles","Reason","Scopus Link","MailsDB Link","SuSy Info Link"],
@@ -5926,15 +5966,16 @@ o.geProceed?"yes":"no")]||"?",o.hIndex??"",o.firstPubYear??"",o.latestPubYear??"
 o.submissionsByYear?.map(e=>`${e.year}: ${e.count}`).join(" | ")??"",o.rejectedSubmissions??"",null!==o.rejectionRate&&void 0!==o.rejectionRate?`${Math.round(100*o.rejectionRate)}%`:"",o.reviews,o.reviewInvitations??"",o.reviewPastYear,o.reviewPastYearInvitations??"",null!==
 o.reviewPastYearRate&&void 0!==o.reviewPastYearRate?`${Math.round(100*o.reviewPastYearRate)}%`:"",o.recentMails,o.latestMail||"",o.attempts,o.accepted,o.interested,o.declined,o.roles.join(" | "),[r?.warning,..."scopus"===n?[]:s.reasons].filter(Boolean).join(" | "),u,
 i?.infoLink||c?.infoLink||"",i?.info||c?.info||""]})].map(e=>e.map(e=>{const t=String(e??"");return/[",\r\n]/.test(t)?`"${t.replace(/"/g,'""')}"`:t}).join(",")).join("\r\n")}`,n=document.createElement("a");n.href=URL.createObjectURL(new Blob([t],{type:"text/csv;\
-charset=utf-8"})),n.download=`ge-screening-${se(new Date)}.csv`,n.click(),setTimeout(()=>URL.revokeObjectURL(n.href),1e3)}(u.results)),s.find(".ges-params").on("change","input",()=>{const e=a();i(e),c(e),$(e)}),s.find("#ges-reset-params").on("click",()=>{const e=J(p);i(e),c(
-e),$(e)}),s.on("keydown",e=>{"Enter"===e.key&&e.target instanceof HTMLInputElement&&(e.preventDefault(),e.target.dispatchEvent(new Event("change",{bubbles:!0})))})}function Pe(){if(!(Boolean(globalThis.__GE_SCREEN_TEST__)||"susy.mdpi.com"===location.hostname&&
-"/user/settings"===location.pathname&&"#G"===location.hash))return void e("#ges-panel").remove();if(e("#ges-panel").length)return;e("#left-menu-main-container").remove();let t=e("#ges-anchor")[0];if(t)return void Ie(t);const n=e("fieldset").filter((t,
-n)=>/Change Susy Theme/i.test(G(e("legend",n)[0])||G(n).slice(0,100)))[0];n&&(t=e('<span id="ges-anchor" hidden>').insertBefore(n)[0],e(n).remove(),Ie(t))}const je="undefined"!=typeof window&&"www.scopus.com"===location.hostname&&de().isWorker;try{if(je)!function(){const{
-isWorker:e,channelId:t}=de();if(!e||!t||!/^[a-z0-9-]{20,100}$/i.test(t))return;const s=`${n}${t}_requests`,r=`${n}${t}_ready`,i=`${n}${t}_response_`,a=new Set,o=function(){let e="正在连接 Scholar Screening…",t=null,n=null;function s(){document.title!==c&&(document.title=
-c)}function r(){s();const r=document.body||document.documentElement;if(!r)return;let i=document.getElementById("susy-ge-scopus-worker-notice");if(i)t=i.querySelector("#susy-ge-scopus-worker-status");else{i=document.createElement("div"),i.id="susy-ge-scopus-worker-notice",
-i.setAttribute("role","status"),i.style.cssText="position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#f4f7fa;color:#1f2933;font-family:Segoe UI,Microsoft YaHei,sans-serif;";const e=document.createElement(
-"div");e.style.cssText="width:min(560px,100%);padding:30px 32px;border:1px solid #cbd5df;border-radius:12px;background:#fff;box-shadow:0 12px 36px rgba(15,23,42,.16);text-align:center;";const n=document.createElement("div");n.textContent="Scopus 数据查询正在运行",
-n.style.cssText="font-size:22px;font-weight:700;margin-bottom:12px;",t=document.createElement("div"),t.id="susy-ge-scopus-worker-status",t.style.cssText="font-size:16px;font-weight:600;color:#0b6b53;margin-bottom:14px;";const s=document.createElement("div");s.textContent=
+charset=utf-8"})),n.download=`ge-screening-${se(new Date)}.csv`,n.click(),setTimeout(()=>URL.revokeObjectURL(n.href),1e3)}(u.results)),s.find("#ges-wide").on("click",e=>{e.currentTarget.title=s.toggleClass("is-wide").hasClass("is-wide")?"退出宽屏":"宽屏模式"}),s.find(
+".ges-params").on("change","input",()=>{const e=a();i(e),c(e),$(e)}),s.find("#ges-reset-params").on("click",()=>{const e=J(p);i(e),c(e),$(e)}),s.on("keydown",e=>{"Enter"===e.key&&e.target instanceof HTMLInputElement&&(e.preventDefault(),e.target.dispatchEvent(new Event(
+"change",{bubbles:!0})))})}function Pe(){if(!(Boolean(globalThis.__GE_SCREEN_TEST__)||"susy.mdpi.com"===location.hostname&&"/user/settings"===location.pathname&&"#G"===location.hash))return void e("#ges-panel").remove();if(e("#ges-panel").length)return;e(
+"#left-menu-main-container").remove();let t=e("#ges-anchor")[0];if(t)return void Ie(t);const n=e("fieldset").filter((t,n)=>/Change Susy Theme/i.test(G(e("legend",n)[0])||G(n).slice(0,100)))[0];n&&(t=e('<span id="ges-anchor" hidden>').insertBefore(n)[0],e(n).remove(),Ie(
+t))}const ke="undefined"!=typeof window&&"www.scopus.com"===location.hostname&&de().isWorker;try{if(ke)!function(){const{isWorker:e,channelId:t}=de();if(!e||!t||!/^[a-z0-9-]{20,100}$/i.test(t))return;const s=`${n}${t}_requests`,r=`${n}${t}_ready`,i=`${n}${t}_response_`,a=
+new Set,o=function(){let e="正在连接 Scholar Screening…",t=null,n=null;function s(){document.title!==c&&(document.title=c)}function r(){s();const r=document.body||document.documentElement;if(!r)return;let i=document.getElementById("susy-ge-scopus-worker-notice");if(i)t=
+i.querySelector("#susy-ge-scopus-worker-status");else{i=document.createElement("div"),i.id="susy-ge-scopus-worker-notice",i.setAttribute("role","status"),i.style.cssText="position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;\
+padding:24px;background:#f4f7fa;color:#1f2933;font-family:Segoe UI,Microsoft YaHei,sans-serif;";const e=document.createElement("div");e.style.cssText="width:min(560px,100%);padding:30px 32px;border:1px solid #cbd5df;border-radius:12px;background:#fff;\
+box-shadow:0 12px 36px rgba(15,23,42,.16);text-align:center;";const n=document.createElement("div");n.textContent="Scopus 数据查询正在运行",n.style.cssText="font-size:22px;font-weight:700;margin-bottom:12px;",t=document.createElement("div"),t.id=
+"susy-ge-scopus-worker-status",t.style.cssText="font-size:16px;font-weight:600;color:#0b6b53;margin-bottom:14px;";const s=document.createElement("div");s.textContent=
 "这是 Scholar Screening 自动创建的专用工作页。请勿关闭；任务完成后会自动关闭。您手动打开的其他 Scopus 页面不会受影响。",s.style.cssText="font-size:14px;line-height:1.65;color:#52606d;",e.append(n,t,s),i.appendChild(e),r.appendChild(i)}t&&(t.textContent=e),!n&&document.head&&
 "function"==typeof MutationObserver&&(n=new MutationObserver(s),n.observe(document.head,{childList:!0,subtree:!0,characterData:!0}))}return r(),"loading"===document.readyState&&document.addEventListener("DOMContentLoaded",r,{once:!0}),window.addEventListener("pagehide",(
 )=>n?.disconnect(),{once:!0}),t=>{e=t,r()}}();let u=0;function d(e,t){"function"==typeof GM_setValue&&(GM_setValue(e,t),setTimeout(()=>{try{"function"==typeof GM_deleteValue&&GM_deleteValue(e)}catch(e){}},6e4))}async function m(e,t={}){const n=await fetch(e,{credentials:
@@ -5945,7 +5986,7 @@ e.code||"",name:l[e.code]||S(e.code),count:null})).filter(e=>e.name);return{auth
 Number.isSafeInteger(a)&&a>=0?a:null,documentCount:u,citationCount:b(s.citationCount,0),firstPubYear:i.length&&u>0&&r.length>=u?Math.min(...i):null,latestPubYear:i.length?Math.max(...i):null,subjects:d}}async function w(){f=null;const e=Array.from(g.entries());g.clear();for(
 let t=0;t<e.length;t+=40){const n=e.slice(t,t+40),s=n.map(([e])=>e);try{const e=`query {\n${s.map((e,t)=>`a${t}: author(id: "${e}") { id profile { preferredName emailAddress orcId currentInstitution { name country } subjectAreas { code documentCount } }\
  metrics { hindex documentCount citationCount } publications { pubYear } }`).join("\n")}\n}`,t=await m("https://www.scopus.com/gateway/author-profile-api/author",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:e})}),r=t?.data||{};
-n.forEach(([e,t],n)=>{const s=h(r[`a${n}`],e);p.set(e,s),s?.authorId&&p.set(s.authorId,s);for(const e of t)e.resolve(s)})}catch(e){for(const[,t]of n)for(const n of t)n.reject(e)}}}async function k(e){const t=v((e||[]).map(e=>String(e||"").trim()).filter(e=>/^\d+$/.test(
+n.forEach(([e,t],n)=>{const s=h(r[`a${n}`],e);p.set(e,s),s?.authorId&&p.set(s.authorId,s);for(const e of t)e.resolve(s)})}catch(e){for(const[,t]of n)for(const n of t)n.reject(e)}}}async function j(e){const t=v((e||[]).map(e=>String(e||"").trim()).filter(e=>/^\d+$/.test(
 e))).slice(0,20);if(!t.length)return[];const n=await Promise.all(t.map(e=>p.has(e)?Promise.resolve(p.get(e)):new Promise((t,n)=>{g.has(e)||g.set(e,[]),g.get(e).push({resolve:t,reject:n}),g.size>=40?(null!==f&&clearTimeout(f),w()):null===f&&(f=setTimeout(w,60))}))),s=new Map;
 for(const e of n)e?.authorId&&!s.has(e.authorId)&&s.set(e.authorId,e);return Array.from(s.values())}async function M(e,t=15){const n=encodeURIComponent(e),s=await m(
 `https://www.scopus.com/api/documents/search/preview?query=${n}&itemcount=${t}&offset=0&sort=plf-f&allauthors=true`).catch(e=>{if(/登录状态已失效/.test(e?.message))throw e;return null});return Array.isArray(s?.items)?s.items:[]}async function C(e,t,n=""){if(!e)return[];
@@ -5953,16 +5994,16 @@ const s=await m("https://www.scopus.com/gateway/author-search-api/authors/search
 sortOrder:"DESC"}})}).catch(e=>{if(/登录状态已失效/.test(e?.message))throw e;return null});return Array.isArray(s?.items)?s.items:[]}const E=new Map;async function A(e){const{requestId:t,query:n,authorId:s,responseKey:r}=e;u+=1,o(`正在查询 Scopus 数据（${u} 项）…`);try{
 const e=await async function(e){const t=S(e?.email||"").toLowerCase(),n=S(e?.orcid||""),s=v((Array.isArray(e?.names)?e.names:[e?.name]).map(S)),r=S(e?.affiliation||""),i=/^\d+$/.test(String(e?.susyScopusId||""))?String(e.susyScopusId):"",a=e=>`"${String(e||"").replace(/"/g,
 "")}"`;if(t||n){const[e,r]=await Promise.all([t?M(`ALL(${a(t)})`,15):[],n?m(`https://www.scopus.com/gateway/author-search-api/authors/orcid/${encodeURIComponent(n)}`).then(e=>e?.items||[]).catch(()=>[]):[]]),i=new Map;for(const t of e)for(const e of t?.authors||[]){const t=
-String(e?.authorId||"");/^\d+$/.test(t)&&i.set(t,(i.get(t)||0)+1)}const o=r.map(e=>String(e?.identifier||"")).filter(e=>/^\d+$/.test(e)),c=Array.from(i.entries()).sort((e,t)=>t[1]-e[1]).map(([e])=>e),l=v([...o,...c]).slice(0,20);if(l.length){const r=await k(l),a=r.filter(
+String(e?.authorId||"");/^\d+$/.test(t)&&i.set(t,(i.get(t)||0)+1)}const o=r.map(e=>String(e?.identifier||"")).filter(e=>/^\d+$/.test(e)),c=Array.from(i.entries()).sort((e,t)=>t[1]-e[1]).map(([e])=>e),l=v([...o,...c]).slice(0,20);if(l.length){const r=await j(l),a=r.filter(
 e=>t&&I(t,e.emailAddress)||n&&e.orcId&&e.orcId.toUpperCase()===n.toUpperCase()||o.includes(e.authorId));if(a.length){const e=$(a),s=!I(t,e.emailAddress)&&(o.includes(e.authorId)||n&&e.orcId.toUpperCase()===n.toUpperCase());return{...e,matchSource:s?"orcid":"email"}}const c=
-r.filter(e=>i.has(e.authorId)&&(s.length>0&&s.some(t=>j(t,e.preferredName))||!s.length&&function(e,t){const n=(x(e)[0]||"").split("@")[0]?.replace(/\+.*/,"").toLowerCase()||"",s=P(t).filter(e=>e.length>=4);return n.length>=4&&s.some(e=>n.includes(e))}(t,e.preferredName)));
-if(c.length)return{...$(c),matchSource:"email"};if(!s.length&&e.length>=2&&r.length>1){const t=r.filter(t=>i.get(t.authorId)===e.length);if(t.length>0&&t.length<r.length)return{...$(t),matchSource:"email"}}}}let o=null;if(i){const[e]=await k([i]);if(e){const n=t&&I(t,
-e.emailAddress),r=s.length>0&&s.some(t=>j(t,e.preferredName));if(!s.length||n||r)return{...e,matchSource:"susy"};o={...e,matchSource:"susy"}}}const c=s[0]||"";if(!e?.skipNameFallback&&c){const{last:e,first:n}=function(e){const t=S(e).replace(
+r.filter(e=>i.has(e.authorId)&&(s.length>0&&s.some(t=>k(t,e.preferredName))||!s.length&&function(e,t){const n=(x(e)[0]||"").split("@")[0]?.replace(/\+.*/,"").toLowerCase()||"",s=P(t).filter(e=>e.length>=4);return n.length>=4&&s.some(e=>n.includes(e))}(t,e.preferredName)));
+if(c.length)return{...$(c),matchSource:"email"};if(!s.length&&e.length>=2&&r.length>1){const t=r.filter(t=>i.get(t.authorId)===e.length);if(t.length>0&&t.length<r.length)return{...$(t),matchSource:"email"}}}}let o=null;if(i){const[e]=await j([i]);if(e){const n=t&&I(t,
+e.emailAddress),r=s.length>0&&s.some(t=>k(t,e.preferredName));if(!s.length||n||r)return{...e,matchSource:"susy"};o={...e,matchSource:"susy"}}}const c=s[0]||"";if(!e?.skipNameFallback&&c){const{last:e,first:n}=function(e){const t=S(e).replace(
 /^(?:(?:prof|professor|dr|doctor|mr|mrs|ms|miss)\.?\s+)+/i,"").trim();if(!t)return{last:"",first:""};if(t.includes(",")){const[e,...n]=t.split(",");return{last:S(e),first:S(n.join(" "))}}const n=t.split(" ");if(1===n.length)return{last:n[0],first:""};const s=n.length>2&&
 /^(?:van|von|de|del|della|di|da|dos|das|du|le|la|el|al|bin|ibn|st\.?)$/i.test(n[n.length-2])?n.length-2:n.length-1;return{last:n.slice(s).join(" "),first:n.slice(0,s).join(" ")}}(c),i=R(r);if(e){const r=n[0]||"",o=r?`(AUTHOR-NAME(${a(`${e}, ${n}`)}) OR AUTHOR-NAME(${a(
-`${e}, ${r}*`)}))`:`AUTHLASTNAME(${a(e)})`,[c,l,u]=await Promise.all([i?C(e,n,i):[],i?M(`${o} AND AFFIL(${a(i)})`,15):[],C(e,n)]),d=new Set;for(const e of c){const t=[e?.preferredFamilyName,e?.preferredFirstName].filter(Boolean).join(", ");t&&!s.some(e=>j(e,t))||d.add(
-String(e.identifier||""))}for(const e of l)for(const t of e?.authors||[]){const e=t?.preferredName?.full||[t?.preferredName?.last,t?.preferredName?.first].filter(Boolean).join(", ");e&&s.some(t=>j(t,e))&&d.add(String(t.authorId||""))}const m=u.filter(e=>{const t=[
-e?.preferredFamilyName,e?.preferredFirstName].filter(Boolean).join(", ");return!t||s.some(e=>j(e,t))}).map(e=>String(e.identifier||"")),p=v([...d,...m]).filter(e=>/^\d+$/.test(e)).slice(0,15);if(p.length){const e=(await k(p)).filter(e=>s.some(t=>j(t,e.preferredName)));if(
+`${e}, ${r}*`)}))`:`AUTHLASTNAME(${a(e)})`,[c,l,u]=await Promise.all([i?C(e,n,i):[],i?M(`${o} AND AFFIL(${a(i)})`,15):[],C(e,n)]),d=new Set;for(const e of c){const t=[e?.preferredFamilyName,e?.preferredFirstName].filter(Boolean).join(", ");t&&!s.some(e=>k(e,t))||d.add(
+String(e.identifier||""))}for(const e of l)for(const t of e?.authors||[]){const e=t?.preferredName?.full||[t?.preferredName?.last,t?.preferredName?.first].filter(Boolean).join(", ");e&&s.some(t=>k(t,e))&&d.add(String(t.authorId||""))}const m=u.filter(e=>{const t=[
+e?.preferredFamilyName,e?.preferredFirstName].filter(Boolean).join(", ");return!t||s.some(e=>k(e,t))}).map(e=>String(e.identifier||"")),p=v([...d,...m]).filter(e=>/^\d+$/.test(e)).slice(0,15);if(p.length){const e=(await j(p)).filter(e=>s.some(t=>k(t,e.preferredName)));if(
 e.length){const n=e=>(t&&I(t,e.emailAddress)?200:0)+(t&&function(e,t){const n=(x(e)[0]||"").split("@")[1]||"",s=(x(t)[0]||"").split("@")[1]||"";return!(!n||!s||
 /^(gmail|163|126|qq|sina|sohu|yeah|foxmail|outlook|hotmail|live|msn|yahoo|icloud|me|protonmail|proton|aol|mail|yandex|gmx|web|naver|hanmail|daum)\./i.test(n))&&(n===s||n.endsWith(`.${s}`)||s.endsWith(`.${n}`))}(t,e.emailAddress)?60:0)+(d.has(e.authorId)||i&&function(e,t){
 const n=/^(?:of|the|and|for|in|at|de|la|du|des|del|di|da|von|fur|fuer|und|et|university|universidad|universidade|universitatea|universit\S*|institute|department|dept|school|faculty|college|egyetem|academy)$/i,s=e=>P(e).filter(e=>e.length>=3&&!n.test(e)),r=s(e),i=s(t);
