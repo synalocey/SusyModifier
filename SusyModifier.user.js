@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name          Susy Modifier
-// @version       6.12.21
+// @version       6.12.22
 // @namespace     https://github.com/synalocey/SusyModifier
 // @description   Susy Modifier
 // @author        SKDAY
@@ -50,6 +50,7 @@
 // @resource      mrsMainCSS            https://mrs.mdpi.com/bundles/mdpimrs/css/main.css?v=6.10.20
 // @resource      mrsLayoutCSS          https://mrs.mdpi.com/bundles/mdpimrs/lib/datepicker/css/layout.css?v=6.10.20
 // @resource      flatpickrCSS          https://gcore.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css?v=6.10.20
+// @grant         GM_listValues
 // @grant         GM_getValue
 // @grant         GM_setValue
 // @grant         GM.getValue
@@ -88,6 +89,7 @@
 // ==/UserScript==
 /* globals jQuery, $, GM_config, zingchart, flatpickr */
 
+const SK_CRM_ENTRY = location.hostname === 'crm.mdpi.cn' && [location.href, performance.getEntriesByType('navigation')[0]?.name];
 // Detect the MDPI frontend before Login Hub replaces the page.
 const SK_WORK_MDPI_NEW = location.origin === 'https://www.mdpi.com' && !!document.getElementById('__nuxt');
 const SK_WORK_LOGIN_SITES = [
@@ -99,7 +101,7 @@ const SK_WORK_LOGIN_SITES = [
 const SK_WORK_LOGIN_STATUS_KEYS = SK_WORK_LOGIN_SITES.map(site => 'skWorkLoginStatus_' + site.id);
 const SK_WORK_LOGIN_CREDENTIALS = 'skWorkLoginCredentials';
 const SK_WORK_LOGIN_STAY = /^stay(?:\s|$)/i.test(GM_info.scriptHandler);
-const SK_MRS_FAVORITES = ['Analytics', 'Games', 'Geometry', 'Mathematics', 'MCB', 'Risks', 'IJT', 'Telecom'].map(label => ({ id: String(skGetJid(label)), label }));
+const SK_MRS_FAVORITES = ['Analytics', 'Decisions', 'Games', 'Geometry', 'IJT', 'Mathematics', 'MCB', 'Risks', 'Telecom'].map(label => ({ id: String(skGetJid(label)), label }));
 // MDPI Feature Paper 折扣区（1 = Zone I 100%，2 = Zone II ≤50%，3 = Zone III 无折扣），键为 Scopus 国家筛选值的写法（已在 Scopus 中逐一核对；Turkey/Türkiye、Russia/Russian Federation、Libya/Libyan Arab Jamahiriya 在 Scopus 中并存）。
 const SK_COUNTRY_ZONES = new Map([
     [1, 'Australia|Austria|Belgium|Bulgaria|Canada|Croatia|Cyprus|Czech Republic|Denmark|Estonia|Finland|France|Germany|Greece|Hungary|Iceland|Ireland|Israel|Italy|Japan|South Korea|Latvia|Liechtenstein|Lithuania|Luxembourg|Malta|Netherlands|New Zealand|Norway|Poland|'
@@ -364,9 +366,9 @@ const SK_COUNTRY_ZONES = new Map([
                  'D1: Probability and Statistics', 'D2: Operations Research and Fuzzy Decision Making', 'E: Applied Mathematics', 'E1: Mathematics and Computer Science', 'E2: Control Theory and Mechanics', 'E3: Mathematical Biology', 'E4: Mathematical Physics',
                  'E5: Financial Mathematics'], 'default': ''
             },
-            'Journal': { 'label': 'Journal', 'type': 'select', 'labelPos': 'left', 'options': ['Analytics', 'Games', 'Geometry', 'Mathematics', 'MCB', 'Risks', 'IJT', 'Telecom', 'None'], 'default': 'Mathematics' },
+            'Journal': { 'label': 'Journal', 'type': 'select', 'labelPos': 'left', 'options': ['Analytics', 'Decisions', 'Games', 'Geometry', 'IJT', 'Mathematics', 'MCB', 'Risks', 'Telecom', 'None'], 'default': 'Mathematics' },
             'Easy_Journal': { 'label': '置顶期刊列表', 'labelPos': 'right', 'type': 'checkbox', 'default': false },
-            'CRM_VisitingType': { 'label': 'Visiting Invitation Type (CRM)', 'type': 'select', 'labelPos': 'left', 'options': ['', 'Online', 'Offline'], 'default': '' },
+            'CRM_VisitingType': { 'label': 'CRM 访问类型（邀请邮件 / 学者访问，留空关闭）', 'type': 'select', 'labelPos': 'left', 'options': ['', 'Online', 'Offline'], 'default': 'Offline' },
             'Interface_sidebar': { 'section': [], 'label': 'Susy 左侧边栏按钮', 'labelPos': 'right', 'type': 'checkbox', 'default': true },
             'Old_Icon': { 'label': '使用旧图标', 'labelPos': 'right', 'type': 'checkbox', 'default': false },
             'MDPI_Old_Web': { 'label': '使用旧版 MDPI 网页', 'labelPos': 'right', 'type': 'checkbox', 'default': false, 'save': false },
@@ -628,13 +630,14 @@ function onInit() {
         case 'IJT': S_J = 598; break;
         case 'Telecom': S_J = 276; break;
         case 'Analytics': S_J = 555; break;
+        case 'Decisions': S_J = 833; break;
         case 'None': S_J = -1; break;
         default: S_J = 154;
     }
 
     if (GM_config.get('Easy_Journal')) {
-        $(`<select id="SusyModifier_Journal_Easy"><option value="555">Analytics</option><option value="25">Games</option><option value="599">Geometry</option><option value="154">Mathematics</option>
-                                   <option value="743">MCB</option><option value="162">Risks</option><option value="598">IJT</option><option value="276">Telecom</option><option value="-1">None</option></select>`).insertAfter($("#susymodifier_config"));
+        $(`<select id="SusyModifier_Journal_Easy"><option value="555">Analytics</option><option value="833">Decisions</option><option value="25">Games</option><option value="599">Geometry</option><option value="598">IJT</option>
+                                   <option value="154">Mathematics</option><option value="743">MCB</option><option value="162">Risks</option><option value="276">Telecom</option><option value="-1">None</option></select>`).insertAfter($("#susymodifier_config"));
         $("#SusyModifier_Journal_Easy").val(S_J).on("change", function () {
             let J_old = S_J, J_new = $(this).find('option:selected').val(); S_J = J_new;
             GM_config.set('Journal', $(this).find('option:selected').text());
@@ -2860,11 +2863,11 @@ function onInit() {
             function getSITitleWords() {
                 const $labels = $('div.cell.small-12.medium-6.large-2');
                 const field = label => $labels.filter((_, el) => el.textContent.includes(label)).next();
-                let siTitle = field('Special Issue Title').find('a').first().text().trim();
+                const title = field('Special Issue Title').find('a').first().text().trim();
                 // .text() 会拼接相邻列表项，在副本中补上关键词分隔符，避免跨项组成短语。
                 const $keywords = field('Keywords').clone();
                 $keywords.find('li, br').before(';');
-                siTitle += ';' + $keywords.text().replace(/[\r\n]+/g, ';');
+                const siTitle = title + ';' + $keywords.text().replace(/[\r\n]+/g, ';');
                 let terms = new Set(), phraseWords = new Set();
                 // 保留原始词序和分隔边界，不能删掉 and/of 后再拼出不存在的短语。
                 let chunks = siTitle.toLowerCase().replace(/[‐‑–—-]/g, ' ').split(/[^a-z0-9\s]+/)
@@ -2883,51 +2886,65 @@ function onInit() {
                 for (let words of chunks) {
                     if (words.length === 1 && words[0].length > 2 && !phraseWords.has(words[0]) && !weakWords.includes(words[0])) terms.add(words[0]);
                 }
-                return [...terms].map(term => {
-                    let words = term.split(' ');
-                    let pattern = words.map(word => word.length > 3 && !/(ss|us|is)$/.test(word) ? word.replace(/s$/, '') + 's?' : word).join('[\\s‐‑–—-]+');
-                    return { regex: new RegExp('\\b' + pattern + '\\b', 'gi'), weight: words.length };
-                });
+                // 标题词计全分，只在 Keywords 里的计半分。其余单词只供标题按钮匹配，不标黄也不计分。
+                return [...terms, ...chunks.flat()].map(term => {
+                    const words = term.split(' '), pattern = words.map(word => word.length > 3 && !/(ss|us|is)$/.test(word) ? word.replace(/s$/, '') + 's?' : word).join('[\\s‐‑–—-]+');
+                    const regex = new RegExp('\\b' + pattern + '\\b', 'gi'), inTitle = title.search(regex) >= 0;
+                    return { term, regex, inTitle, count: 0, weight: terms.has(term) ? words.length * (inTitle ? 1 : 0.5) : 0 };
+                }).filter((t, i, all) => (t.weight || t.inTitle) && all.findIndex(u => u.regex.source === t.regex.source) === i);
             }
             function filterEditorRI($tbody, titleWords) {
-                let $rows = $tbody.children('tr'), ranked = [], originalInterests = [];
+                let $rows = $tbody.children('tr'), ranked = [], picked = new Set();
                 $rows.each(function () {
                     let $row = $(this), $cells = $row.find("td");
                     if ($cells.length < 6) return;
                     let overseeCount = parseInt($cells.eq(4).text().trim(), 10);
                     $row.toggleClass('sk-oversee-unavailable', !Number.isFinite(overseeCount) || overseeCount >= 3);
                     if ($row.hasClass('sk-oversee-unavailable')) return;
-                    let $riCell = $cells.eq(3), riText = $riCell.text(), score = 0, ranges = [];
-                    for (let term of titleWords) {
-                        let matches = [...riText.matchAll(term.regex)];
-                        if (matches.length) score += term.weight;
-                        matches.forEach(match => ranges.push([match.index, match.index + match[0].length]));
-                    }
-                    // 合并重叠短语，用文本节点高亮，保留原始文字且不把 RI 当作 HTML。
-                    ranges.sort((a, b) => a[0] - b[0]);
-                    let merged = [], offset = 0;
-                    for (let range of ranges) {
-                        let last = merged[merged.length - 1];
-                        if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
-                        else merged.push(range);
-                    }
-                    ranked.push({ row: this, score });
-                    if (!merged.length) return;
-                    originalInterests.push({ cell: $riCell, contents: $riCell.contents().detach() });
-                    for (let [start, end] of merged) {
-                        $riCell.append(document.createTextNode(riText.slice(offset, start)), $('<span style="background-color:#FFA500;"></span>').text(riText.slice(start, end)));
-                        offset = end;
-                    }
-                    $riCell.append(document.createTextNode(riText.slice(offset)));
+                    let $riCell = $cells.eq(3), riText = $riCell.text(), hits = titleWords.filter(term => riText.search(term.regex) >= 0), score = 0;
+                    for (let term of hits) { score += term.weight; term.count++; }
+                    ranked.push({ row: this, score, overseeCount, hits, riText, $riCell, contents: hits.length && $riCell.contents().detach() });
                 });
-                $tbody.append(ranked.sort((a, b) => b.score - a.score).map(item => item.row));
-                const $style = $('<style id="sk-ri-style">#select-ebm-for-oversee tr.sk-oversee-unavailable{display:none!important;}</style>').prependTo($tbody.closest('#select-ebm-for-oversee'));
+                const $style = $(`<style id="sk-ri-style">#select-ebm-for-oversee tr.sk-oversee-unavailable{display:none!important;}
+                    .sk-ri-terms{display:flex;gap:4px;overflow-x:auto;white-space:nowrap} .sk-ri-match{background:#FFA500}
+                    .sk-ri-terms button{flex:none;background:#edf5fb;color:#3156A2;border:1px solid #b9d0e5;border-radius:4px;font:13px/24px Arial;padding:0 8px;margin:5px 0;cursor:pointer}
+                    .sk-ri-picked,.sk-ri-terms .sk-ri-picked{background:#1756a2;color:white}</style>`).prependTo($tbody.closest('#select-ebm-for-oversee'));
+                const vagueWord = w => /^(?:(?!ai|ml)..?|\d.*|edition|modell?ing|based|applied|approach(?:es)?|stud(?:y|ies)|research|theory|analysis|systems?|models?|foundations?|networks?|time|processing|data|real|world|high|multi|large|big|making|aware)$/.test(w)
+                    || /^(?:domains?|advancing|iii|problems?|performance|impacts?|techniques?|aspects?|their|solving|disciplines?|evidence|open|propert(?:y|ies)|structures?|hybrid|mixed|innovations?|services?|chains?|digital|physical|complex|numbers?|spaces?)$/.test(w);
+                // 按钮只取标题词，短语在前。短语已有 5 人或人数相同时，不再单列里面的词。
+                const labels = titleWords.filter(t => t.count && t.inTitle && (t.term.includes(' ') || !vagueWord(t.term)));
+                const buttons = labels.filter(t => !labels.some(p => p !== t && p.term.search(t.regex) >= 0 && (p.count === t.count || p.count >= 5 && !t.term.includes(' '))));
+                const $bar = $('<div class="sk-ri-terms"></div>').append(buttons.slice(0, 8).map(term =>
+                    $('<button type="button" aria-pressed="false"></button>').text(term.term + ' (' + term.count + ')').on('click', function () {
+                        if (!picked.delete(term)) picked.add(term);
+                        $(this).toggleClass('sk-ri-picked', picked.has(term)).attr('aria-pressed', String(picked.has(term)));
+                        render();
+                    })[0]));
+                if (buttons.length) $bar.insertBefore($tbody.closest('table'));
+                function render() {
+                    for (let { hits, riText, $riCell } of ranked) {
+                        if (!hits.length) continue;
+                        // 逐字标色后按文本写回，不把 RI 当作 HTML。命中的标黄，点选的词标蓝。
+                        let colors = Array(riText.length).fill('');
+                        for (let term of [...hits.filter(t => t.weight), ...picked]) {
+                            for (let match of riText.matchAll(term.regex)) colors.fill(picked.has(term) ? 'sk-ri-picked' : 'sk-ri-match', match.index, match.index + match[0].length);
+                        }
+                        $riCell.empty();
+                        for (let start = 0, end; start < riText.length; start = end) {
+                            for (end = start + 1; colors[end] === colors[start];) end++;
+                            const text = riText.slice(start, end); $riCell.append(colors[start] ? $('<span>').addClass(colors[start]).text(text) : document.createTextNode(text));
+                        }
+                    }
+                    const pickedHits = item => item.hits.filter(t => picked.has(t)).length;
+                    $tbody.append([...ranked].sort((a, b) => pickedHits(b) - pickedHits(a) || b.score - a.score || picked.size && a.overseeCount - b.overseeCount).map(item => item.row));
+                }
+                render();
                 return function () {
-                    $style.remove();
+                    $style.add($bar).remove();
                     if (!$tbody[0].isConnected) return;
                     $rows.removeClass('sk-oversee-unavailable');
-                    for (const { cell, contents } of originalInterests) {
-                        if ($tbody[0].contains(cell[0])) cell.empty().append(contents);
+                    for (const { $riCell, contents } of ranked) {
+                        if (contents && $tbody[0].contains($riCell[0])) $riCell.empty().append(contents);
                     }
                     $tbody.append($rows.filter(function () { return this.parentNode === $tbody[0]; }));
                 };
@@ -4428,104 +4445,8 @@ function onInit() {
 
     if (window.location.href.indexOf("susy.mdpi.com/user/settings#reviewer") > -1) {
         $("#container").html(`<div class="quickform"><form><div><fieldset><legend>[Mathematics] Batch Add Reviewers</legend><div><div class="cell small-12 medium-6 large-8"><textarea id="inputArea" rows="10" cols="50"></textarea>
-        <input type="button" value="Start" id="reviewer_button" class="submit"><span id="spinner" style="display: none; vertical-align: middle; margin-left: 10px;"><div class="loader"></div></span><iframe id="processFrame" style="width:100%; height:1500px;" src="about:blank">
-        </iframe></div></div></fieldset></div></form></div>`);
-
-        $("<style type='text/css'> " +
-          ".loader { border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; width: 20px; height: 20px; animation: spin 2s linear infinite; } " +
-          "#spinner { display: inline-flex; align-items: center; } " +
-          "@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } } " +
-          "</style>").appendTo("head");
-
-        $("#reviewer_button").on("click", function () {
-            $("#inputArea,#reviewer_button").prop('disabled', true);
-            $("#spinner").show();
-            var lines = $('#inputArea').val().split('\n');
-            var tasks = [];
-            var currentUrl = null;
-            lines.forEach(line => {
-                let urlMatch = /(https:\/\/susy\.mdpi\.com\/user.+|\w+-\d{6,})/.exec(line);
-                if (urlMatch) {
-                    currentUrl = urlMatch[0]; // 当匹配到URL时更新currentUrl
-                }
-                let emailMatch = /\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*/.exec(line);
-                if (currentUrl && emailMatch) {
-                    tasks.push({ url: currentUrl, email: emailMatch[0] });
-                }
-            });
-
-            var i = 0;
-            async function loadNextURL(retryCount = 0) {
-                if (i >= tasks.length) {
-                    $("#inputArea,#reviewer_button").prop('disabled', false);
-                    $("#spinner").hide();
-                    return;
-                }
-
-                function updateFrameAndLoad(url) {
-                    $('#processFrame').off('load').on('load', function () {
-                        try {
-                            var iframeDoc = this.contentDocument || this.contentWindow.document;
-                            var cemail = tasks[i].email;
-                            $(iframeDoc).find('#form_email').val(cemail);
-                            setTimeout(() => $(iframeDoc).find('#nextBtn').trigger('click'), skSusyCooldown('reviewer', 1200));
-                            waitForKeyElements('#specialBackBtn', process, true, '#processFrame');
-                            function process() {
-                                if ($(iframeDoc).find('#keepRviewer').length > 0) {
-                                    $(iframeDoc).find('#keepRviewer').trigger('click');
-                                    setTimeout(() => waitForKeyElements('#nextBtn:visible', function () {
-                                        $('#inputArea').val($('#inputArea').val().replace(cemail, "✅" + cemail));
-                                        setTimeout(loadNextURL, 1200);
-                                    }, true, '#processFrame'), 1000);
-                                } else {
-                                    $('#inputArea').val($('#inputArea').val().replace(cemail, "❌" + cemail));
-                                    setTimeout(loadNextURL, 1200);
-                                }
-                            }
-                            $('#processFrame').off('load');
-                        } catch (e) {
-                            console.error("Error processing iframe contents:", e);
-                        }
-                        i++;
-                    }).show().attr('src', url);
-                }
-
-                if (!tasks[i].url.startsWith("http")) {
-                    try {
-                        let jsonObject = await $.ajax({
-                            url: "//susy.mdpi.com/ajax/submission_get_manuscripts?term=" + tasks[i].url,
-                            type: 'GET',
-                            dataType: 'json'
-                        });
-                        if (jsonObject[0]) {
-                            tasks[i].url = jsonObject[0].url; // 更新URL
-                            updateFrameAndLoad(tasks[i].url);
-                        } else {
-                            if (retryCount < 3) {
-                                console.warn(`Retrying AJAX request for ${tasks[i].url} (attempt ${retryCount + 1})`);
-                                setTimeout(() => loadNextURL(retryCount + 1), 1000); // 1秒后重试
-                            } else {
-                                $('#inputArea').val(String($('#inputArea').val()).replace(tasks[i].email, "⛓️‍💥" + tasks[i].email));
-                                i++;
-                                setTimeout(loadNextURL, 100);
-                            }
-                        }
-                    } catch (error) {
-                        console.error(`AJAX request failed for ${tasks[i].url}, attempt ${retryCount + 1}`, error);
-                        if (retryCount < 2) {
-                            setTimeout(() => loadNextURL(retryCount + 1), 1000); // 1秒后重试
-                        } else {
-                            $('#inputArea').val(String($('#inputArea').val()).replace(tasks[i].email, "⛓️‍💥" + tasks[i].email));
-                            i++;
-                            setTimeout(loadNextURL, 100);
-                        }
-                    }
-                } else {
-                    updateFrameAndLoad(tasks[i].url); // 直接加载HTTP URL
-                }
-            }
-            loadNextURL();
-        })
+        <button type="button" id="reviewer_button" class="submit">Start</button><div id="reviewer_result"></div><iframe id="processFrame" style="width:100%; height:1500px;" src="about:blank"></iframe></div></div></fieldset></div></form></div>`);
+        skReviewerBatch($("#inputArea"), $("#reviewer_button"), $("#reviewer_result"), $("#processFrame")[0]);
 
         // Extract query parameter after #
         const hashDetails = window.location.hash.split('?');
@@ -4548,103 +4469,7 @@ function onInit() {
         } catch (error) { }
     }
 
-    if (window.location.href.indexOf("crm.mdpi.cn/email/add") > -1 && GM_config.get('CRM_VisitingType')) {
-        waitForKeyElements('#form_item_category_id', function (categoryNode) {
-            const categoryInput = categoryNode[0];
-            const crmForm = categoryInput.closest('form') || categoryInput.closest('.ant-form');
-            let cancelled = false;
-            const stopCrmFill = e => { if (e.isTrusted) cancelled = true; };
-            const onCrmForm = () => !cancelled && categoryInput.isConnected;
-            crmForm?.addEventListener('pointerdown', stopCrmFill, true);
-            crmForm?.addEventListener('keydown', stopCrmFill, true);
-
-            async function waitUntil(fn, timeout = 5000, interval = 40) {
-                const until = Date.now() + timeout;
-                while (onCrmForm() && Date.now() < until) {
-                    try { const result = fn(); if (result) return result; } catch (_) {}
-                    await new Promise(resolve => setTimeout(resolve, interval));
-                }
-                return null;
-            }
-
-            function setNativeInputValue(input, value) {
-                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-                if (setter) setter.call(input, value);
-                else input.value = value;
-                try { input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value })); } catch (_) { input.dispatchEvent(new Event('input', { bubbles: true })); }
-            }
-
-            function isDropdownVisible(dropdown) {
-                if (!dropdown?.getClientRects().length) return false;
-                const style = getComputedStyle(dropdown);
-                return style.display !== 'none' && style.visibility !== 'hidden';
-            }
-
-            async function fillCrmSelect(id, label) {
-                let input = null, select = null;
-                try {
-                    const result = await waitUntil(() => {
-                        const el = document.getElementById(id), sel = el?.closest('.ant-select');
-                        if (el && sel?.getClientRects().length && !el.disabled && !sel.classList.contains('ant-select-disabled')) return { input: el, select: sel };
-                        return null;
-                    }, 10000);
-
-                    if (!result) return false;
-                    input = result.input;
-                    select = result.select;
-
-                    const current = select.querySelector('.ant-select-selection-item')?.textContent?.trim() || '';
-                    if (current) return current === label;
-                    input.focus({ preventScroll: true });
-                    if (input.getAttribute('aria-expanded') !== 'true') {input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40 }));}
-
-                    await waitUntil(() => {
-                        if (input.getAttribute('aria-expanded') === 'true') return true;
-                        const dropdown = document.getElementById(input.getAttribute('aria-controls'))?.closest('.ant-select-dropdown');
-                        return isDropdownVisible(dropdown);
-                    }, 5000);
-                    if (!onCrmForm()) return false;
-
-                    if (!input.readOnly) setNativeInputValue(input, label);
-                    const option = await waitUntil(() => {
-                        const dropdown = document.getElementById(input.getAttribute('aria-controls'))?.closest('.ant-select-dropdown');
-                        if (!isDropdownVisible(dropdown)) return null;
-                        return [...dropdown.querySelectorAll('.ant-select-item-option')].find(el => !el.classList.contains('ant-select-item-option-disabled') && (el.getAttribute('title') || el.textContent || '').trim() === label) || null;
-                    }, 5000);
-                    if (!option) return false;
-                    option.click();
-
-                    if (await waitUntil(() => select.querySelector('.ant-select-selection-item')?.textContent?.trim() === label, 3000)) return true;
-
-                    try {
-                        option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
-                        option.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
-                        option.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                    } catch (_) {}
-
-                    return !!await waitUntil(() => select.querySelector('.ant-select-selection-item')?.textContent?.trim() === label, 2000);
-                } catch (error) {
-                    console.warn('[SusyModifier] CRM fill Select:', id, label, error);
-                    return false;
-                } finally {
-                    const selected = select?.querySelector('.ant-select-selection-item')?.textContent?.trim() || '';
-                    if (onCrmForm() && input?.isConnected && select?.isConnected && !selected && input.value === label) {try { setNativeInputValue(input, ''); } catch (_) {}}
-                    if (onCrmForm() && input?.isConnected && input.getAttribute('aria-expanded') === 'true') {try { input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape', code: 'Escape', keyCode: 27, which: 27 }));} catch (_) {}}
-                }
-            }
-
-            (async () => {
-                if (!await fillCrmSelect('form_item_category_id', 'Scholar Visiting')) return;
-                if (!await fillCrmSelect('form_item_visit_category', 'Single Journal')) return;
-                const journal = GM_config.get('Journal'), visitingType = GM_config.get('CRM_VisitingType');
-                if (journal && journal !== 'None') await fillCrmSelect('form_item_journal_ids', journal);
-                await fillCrmSelect('form_item_visit_type', visitingType);
-            })().catch(error => console.warn('[SusyModifier] CRM autofill:', error)).finally(() => {
-                crmForm?.removeEventListener('pointerdown', stopCrmFill, true);
-                crmForm?.removeEventListener('keydown', stopCrmFill, true);
-            });
-        }, false);
-    }
+    if (location.hostname === 'crm.mdpi.cn' && window.top === window) skCrmInit();
 
     if (window.location.href.indexOf("crm.mdpi.cn/conference/") + window.location.href.indexOf("crm.mdpi.cn/sponsorship/") > -2 && GM_config.get('Hidden_Func')) {
         try {
@@ -4661,6 +4486,429 @@ function onInit() {
 }
 
 //---------------------------------------------------------------------------------------------------------------------------Functions-------------------------------------------------------------------------------------------------------------------------
+
+function skCrmEditing(input, initial = false) {
+    const edit = q => q.has('id') || /edit/i.test(q.get('type') || ''), samePage = raw => {
+        if (!raw) return false;
+        const url = new URL(raw, location.origin);
+        return url.pathname === location.pathname && edit(url.searchParams);
+    };
+    if (edit(new URLSearchParams(location.search)) || (initial && SK_CRM_ENTRY.some(samePage)) || samePage(history.state?.current)) return true;
+    const route = (typeof unsafeWindow === 'undefined' ? window : unsafeWindow).document.getElementById('app')?.__vue_app__?.config?.globalProperties?.$router?.currentRoute?.value;
+    if (route?.path === location.pathname && edit(new URLSearchParams(route.query))) return true;
+    return !!input && [...input.closest('form')?.querySelectorAll('button.ant-btn') || []].some(b => b.textContent.trim() === 'Update');
+}
+function skCrmSurname(option, template) {
+    const last = option.last_name?.trim();
+    if (!/(^| - )CN$/i.test(template) || /\.jp$/i.test(option.email?.trim())) return last;
+    const native = option.native_name?.trim() || String(option.select_name || option.label || '').split('--')[0].match(/[（(]([\p{Script=Han}\s]+)[）)]\s*$/u)?.[1] || '';
+    const name = native.replace(/[\s()（）]/g, '');
+    if (!/^\p{Script=Han}{2,4}$/u.test(name)) return last;
+    const compound = /^(?:欧阳|司马|上官|诸葛|皇甫|慕容|夏侯|东方|南宫|长孙|宇文|司徒|鲜于|司空|轩辕|令狐|百里|西门|端木|独孤|公孙|尉迟|赫连|申屠|呼延|钟离|拓跋|澹台|淳于|太史|闻人|公羊|濮阳|仲孙|乐正|左丘|公冶|第五)(?=.)/u;
+    return name.match(compound)?.[0] || name.match(/^(?:歐陽|司馬|諸葛|東方|南宮|長孫|鮮于|軒轅|西門|獨孤|公孫|尉遲|赫連|鍾離|鐘離|聞人|濮陽|樂正)(?=.)|^./u)[0];
+}
+function skCrmJournal(name) { return name === 'IJT' ? 'International Journal of Topology' : name; }
+function skCrmInit() {
+    const edits = new WeakSet(); let first = true;
+    const url = 'https://crm.mdpi.cn/email/add#/sk-crm-batch', batch = /^\/email\/add\/?$/.test(location.pathname) && /^#\/?sk-crm-batch(?:-([a-f0-9]{20}))?$/.exec(location.hash);
+    for (const key of typeof GM_listValues === 'function' ? GM_listValues() : []) if (/^skCrm(Job|Stop):/.test(key) && !(GM_getValue(key)?.expires > Date.now())) GM_deleteValue(key);
+    if (batch && !skCrmEditing(null, true)) return batch[1] ? skCrmFill(null, batch[1]) : skCrmPanel(url);
+    window.navigation?.addEventListener('currententrychange', () => { if (skCrmEditing()) document.getElementById('sk-crm-add')?.remove(); });
+    waitForKeyElements('#form_item_category_id, #form_item_category', function (node) {
+        const input = node[0], visit = input.id === 'form_item_category';
+        if (location.pathname.replace(/\/$/, '') !== (visit ? '/scholar_visits/add' : '/email/add')) return true;
+        const initial = first; first = false;
+        if (edits.has(input) || skCrmEditing(input, initial)) { edits.add(input); return; }
+        if (!visit && !document.getElementById('sk-crm-add')) {
+            const button = document.createElement('button');
+            button.id = 'sk-crm-add'; button.type = 'button'; button.className = 'ant-btn ant-btn-primary ant-btn-sm'; button.textContent = 'Batch Add'; button.style.marginLeft = '14px';
+            button.onclick = () => GM_openInTab(url, { active: true });
+            (input.closest('.ant-form-item')?.querySelector('.ant-form-item-label') || input.closest('.ant-select').parentElement).append(button);
+        }
+        if (GM_config.get('CRM_VisitingType')) skCrmFill(input);
+    }, false);
+}
+function skCrmEmails(text) { return [...new Set(text.toLowerCase().match(/(?<![a-z0-9_.'%+@-])[a-z0-9_'%+-]+(?:\.[a-z0-9_'%+-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\b(?![-@]|\.[a-z0-9])/g) || [])]; }
+function skCrmPanel(url) {
+    const key = 'skCrmBatchConfig', journal = GM_config.get('Journal'), cn = 'Single/Multiple Journal Invitation Template - CN';
+    const preset = { s1: 'Mathematics Scholar Visiting Invitation', s2: 'Mathematics期刊编辑部线下拜访邀约',
+        b1: '[Regex]^尊敬的[^\\n]+老师，\\n\\nMathematics期刊编辑部向您问候。\\n\\n[\\s\\S]*线下拜访[\\s\\S]*顺颂时祺\\nMathematics编辑部$',
+        b2: '尊敬的{{lastname}}老师：\n\n' +
+            'Mathematics期刊编辑部向您问候。\n\n' +
+            '衷心感谢您作为Mathematics期刊学术编辑为期刊所付出的时间与精力。\n\n' +
+            '为进一步提升期刊服务质量，也为了更好地服务国内学者，Mathematics编辑部希望能与您进行一次线下深入交流，当面聆听您的宝贵见解。\n\n' +
+            '不知您近期是否方便接受我们前往您学校拜访？我们将根据您的时间安排灵活调整，不打扰您的正常教学与科研工作。\n\n' +
+            '期待您的回复，也再次感谢您对期刊的长期支持。\n\n顺颂时祺\nMathematics编辑部' };
+    const saved = GM_getValue(key, {}), oldBody = preset.b2.replace('\n\n顺颂时祺', '\n顺颂时祺');
+    let migrated = false;
+    if (saved.b2 === oldBody) { saved.b2 = preset.b2; migrated = true; }
+    if ([10, 15, '10', '15'].includes(saved.size) && [2, '2'].includes(saved.limit)) { saved.size = 30; saved.limit = 5; migrated = true; }
+    if (migrated) GM_setValue(key, saved);
+    const settings = { size: 30, limit: 5, interval: 1.5, type: GM_config.get('CRM_VisitingType') || 'Offline', journals: journal === 'None' ? '' : skCrmJournal(journal) || '', template: cn, action: 'fill', ...preset, ...saved };
+    const title = 'CRM Batch Add'; document.title = title;
+    new MutationObserver((_, observer) => { if (!document.title.endsWith(title)) { observer.disconnect(); document.title = title; } }).observe(document.querySelector('title'), { childList: true, characterData: true, subtree: true });
+    const root = document.createElement('main');
+    root.id = 'sk-crm-batch';
+    root.innerHTML = `<style>
+#app{display:none!important}#sk-crm-batch{position:fixed;inset:0;z-index:10000;background:#f3f6fa;color:#20354d;overflow:auto;font:14px/1.55 system-ui,sans-serif;padding:30px 16px}
+#sk-crm-batch form{max-width:1240px;margin:auto}#sk-crm-batch fieldset,#sk-crm-batch footer{min-width:0;background:white;border:1px solid #dae3ed;border-radius:12px;padding:18px 20px;box-shadow:0 4px 18px #27415c09}
+#sk-crm-batch fieldset,#sk-crm-batch .advanced{display:grid;grid-template-columns:1.25fr .65fr 1.6fr .85fr;gap:12px 16px}#sk-crm-batch label,#sk-crm-batch summary{font-weight:600;min-width:0}#sk-crm-batch .wide{grid-column:1/-1}
+#sk-crm-batch summary{cursor:pointer;color:#165c98}#sk-crm-batch .advanced{margin-top:12px;grid-template-columns:repeat(6,1fr)}#sk-crm-batch .advanced label{grid-column:span 2}#sk-crm-batch .advanced label:has(textarea){grid-column:span 3}
+#sk-crm-batch .journal{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}#sk-crm-batch .journal select{width:112px}
+#sk-crm-batch :is(input,textarea,select,button){box-sizing:border-box;width:100%;font:400 14px/1.45 system-ui,sans-serif;padding:7px 10px;border:1px solid #bfcede;border-radius:6px;margin-top:5px;background:white;color:inherit}
+#sk-crm-batch textarea{resize:vertical;display:block}#sk-crm-batch :focus{outline:2px solid #2685d5}#sk-crm-batch footer{margin-top:14px;position:sticky;bottom:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#sk-crm-batch output{flex:1;min-width:210px;font-weight:600}#sk-crm-batch button{cursor:pointer;width:auto;margin:0;padding:8px 16px}#sk-crm-batch .go:enabled{background:#1264ad;color:white;border-color:#1264ad}
+#sk-crm-batch button:disabled{opacity:.45;cursor:default}#sk-crm-batch [name=action]:has(:checked:not([value=fill])){color:#b42318;background:#fff4f1}@media(max-width:1060px){#sk-crm-batch fieldset{grid-template-columns:3fr 2fr}}
+@media(max-width:680px){#sk-crm-batch fieldset,#sk-crm-batch .advanced{grid-template-columns:minmax(0,1fr)}#sk-crm-batch .advanced label:nth-child(n){grid-column:1}}
+#sk-crm-batch ol{padding:0;list-style:none}#sk-crm-batch li{padding:5px 14px;background:#fff;border-bottom:1px solid #edf1f6;overflow-wrap:anywhere}#sk-crm-batch b{float:right;margin-left:12px;color:#1669ac}#sk-crm-batch .fail{color:#b42318}#sk-crm-batch .warn{color:#925000}
+</style><form><fieldset>
+<label class="wide">Scholar Email<textarea name="emails" rows="5" placeholder="name@example.com" required></textarea></label>
+<label>Journal<span class="journal"><textarea name="journals" rows="1" required></textarea><select aria-label="添加期刊"><option value="">＋ 添加期刊</option></select></span></label>
+<label>Visiting Type<select name="type"><option>Online</option><option>Offline</option></select></label><label>Invitation Email<select name="template" required></select></label>
+<label>自动操作<select name="action"><option value="fill">仅填写</option><option value="draft">自动存草稿</option><option value="submit">自动发送</option></select></label>
+<details class="wide"><summary>高级设置</summary><div class="advanced">
+<label>单批数量<input name="size" type="number" min="1" step="1" required></label><label>同时加载上限<input name="limit" type="number" min="1" max="10" required></label><label>启动间隔（秒）<input name="interval" type="number" min="0.5" step="0.1" required></label>
+${['Subject','Body'].map((label,i) => ['From','To'].map((part,j) => `<label>Replace ${label} ${part}<textarea rows="${i ? 9 : 2}" name="${i ? 'b' : 's'}${j+1}"></textarea></label>`).join('')).join('')}
+</div></details></fieldset><ol></ol><footer><output aria-live="polite"></output><button type="button" class="go">开始本批</button><button type="button" class="go">打开下一批</button><button type="button">停止</button><button type="button">重置进度</button></footer></form>`;
+    document.body.append(root);
+    const form = root.querySelector('form'), fields = form.elements, [start,next,stop,reset] = root.querySelectorAll('button'), picker = root.querySelector('select:not([name])');
+    for (const name of [cn, cn.slice(0,-2)+'EN', 'Generic Invitation Template - CN', 'Generic Invitation Template - EN']) fields.template.add(new Option(name));
+    for (const [name,value] of Object.entries(settings)) { const el = fields.namedItem(name); if (el) el.value = value; }
+    for (const name of GM_config.fields?.Journal?.settings?.options || [journal].filter(Boolean)) if (name !== 'None') picker.add(new Option(skCrmJournal(name)));
+    if (!fields.template.value) fields.template.value = cn;
+    const journals = () => [...new Set(fields.journals.value.split(/[\n;；]+/).map(s => skCrmJournal(s.trim())).filter(Boolean))];
+    picker.onchange = () => { if (picker.value) fields.journals.value = [...new Set([...journals(), picker.value])].join('\n'); picker.value = ''; };
+    const token = () => crypto.randomUUID().replaceAll('-', '').slice(0,20), pending = new Map(), channel = new BroadcastChannel('skCrmBatch'), ttl = 600000;
+    const list = root.querySelector('ol'), rows = list.children;
+    let config, prepared, emails = [], size = 30, cursor = 0, offset = 0, end = 0, timer, run, last = 0;
+    function update() {
+        const paused = !run && cursor < end, total = emails.length;
+        form.querySelector('fieldset').disabled = !!end; start.disabled = !!run || !total || (!!end && !paused); start.textContent = paused ? '继续本批' : '开始本批';
+        next.disabled = !!run || !end || paused || cursor >= total; stop.disabled = !run; reset.disabled = !end;
+        root.querySelector('output').textContent = `共 ${total} 个 · 已结束 ${cursor - pending.size} · 第 ${Math.ceil(end/size)}/${Math.ceil(total/size)} 批` +
+            (end ? `（${cursor - offset - pending.size}/${end - offset}）` : '') + (paused ? ' 已停止' : run ? ` 处理中 ${pending.size}` : end ? ' 本批结束' : '');
+    }
+    form.oninput = () => { if (!end) { emails = skCrmEmails(fields.emails.value); size = Math.max(1,Math.floor(+fields.size.value) || 30); update(); } };
+    form.onsubmit = e => e.preventDefault();
+    function finish(id, state, record) {
+        const task = pending.get(id);
+        if (!task) return;
+        pending.delete(id);
+        if (task.tab) { clearTimeout(task.timeout); GM_deleteValue('skCrmJob:' + id); }
+        const row = task.row;
+        row.textContent = state + (task.warning || ''); row.className = !state.startsWith('已完成') ? 'fail' : row.textContent.includes('SuSy Blacklist') ? 'warn' : '';
+        if (record) {
+            const link = document.createElement('a');
+            link.href = '/email/' + record; link.target = '_blank'; link.rel = 'noopener'; link.textContent = '查看 #' + record; row.append(' · ', link);
+        }
+        pump();
+    }
+    channel.onmessage = ({data}) => { if (pending.get(data?.id)?.tab && typeof data.state === 'string') finish(data.id, data.state); };
+    function halt() {
+        clearTimeout(timer); timer = null;
+        if (run) {
+            run.abort.abort();
+            if (config.action === 'fill') {
+                const k = 'skCrmStop:' + run.id;
+                GM_setValue(k, { expires: Date.now() + ttl }); setTimeout(() => GM_deleteValue(k), ttl);
+            }
+            run = prepared = null;
+            for (const [id,task] of pending) finish(id, task.posting ? '结果未知，请在 CRM 核查' : '已停止');
+        }
+        update();
+    }
+    function pump() {
+        if (cursor === end && !pending.size) run = null;
+        update();
+        if (!run || timer != null || cursor >= end || pending.size >= +config.limit) return;
+        timer = setTimeout(() => {
+            timer = null;
+            const id = token(), email = emails[cursor], task = { row: rows[cursor-offset].firstChild, tab: config.action === 'fill' }, signal = run.abort.signal;
+            pending.set(id, task); task.row.textContent = task.tab ? '填写中' : '核查中';
+            if (task.tab) {
+                try {
+                    GM_setValue('skCrmJob:' + id, { ...config, run: run.id, email, expires: Date.now() + ttl });
+                    GM_openInTab(url + '-' + id, { active: false, insert: true });
+                    task.timeout = setTimeout(() => finish(id, '超时'), ttl);
+                } catch (e) { halt(); alert('开页失败：' + e.message); return; }
+            } else {
+                prepared ||= skCrmPrepare(config, () => signal.throwIfAborted());
+                skCrmCreate(config, prepared, email, signal, task).then(record => finish(id, config.action === 'draft' ? '已完成 · 已存草稿' : '已完成 · 已提交', record),
+                    e => finish(id, task.posting ? '结果未确认，请在 CRM 核查 · ' + e.message : e.message));
+            }
+            cursor++; last = Date.now(); pump();
+        }, Math.max(0, last + config.interval*1000 - Date.now()));
+    }
+    stop.onclick = halt;
+    reset.onclick = () => { halt(); list.replaceChildren(); prepared = null; cursor = offset = end = 0; form.oninput(); };
+    start.onclick = next.onclick = () => {
+        if (run || !emails.length || cursor >= emails.length) return;
+        if (!end) {
+            if (!form.reportValidity()) return;
+            const values = Object.fromEntries(new FormData(form)); delete values.emails;
+            values.journals = journals().join('\n');
+            if (!values.journals || !values.template) return alert('请填写期刊与模板。');
+            try { for (const from of [values.s1,values.b1]) if (from) skStringToRegex(from); } catch (e) { return alert(e.message); }
+            config = { ...values };
+            if (config.journals !== 'Mathematics' || config.type !== 'Offline' || config.template !== cn) {
+                for (const p of ['s','b']) if (config[p+'1'] === preset[p+'1'] && config[p+'2'] === preset[p+'2']) config[p+'1'] = '';
+            }
+            Object.assign(settings, values);
+        }
+        const count = cursor === end ? Math.min(size, emails.length-cursor) : end-cursor;
+        if (config.action !== 'fill' && !confirm(`本批 ${count} 个邮箱将直接通过 CRM ${config.action === 'draft' ? '保存草稿' : '提交发送'}，确认继续？`)) return;
+        GM_setValue(key, settings);
+        if (cursor === end) {
+            offset = cursor; end = cursor + count; list.replaceChildren();
+            for (let i = offset; i < end; i++) {
+                const li = document.createElement('li'), status = document.createElement('b');
+                status.textContent = '排队'; li.append(status, (i+1) + '. ' + emails[i]); list.append(li);
+            }
+        }
+        run = { id: token(), abort: new AbortController() }; pump();
+    };
+    form.oninput();
+}
+// 复用 CRM 当前页面的 Vue 表单和模板。仅查找组件，不依赖选项弹层、焦点或页面可见性。
+function skCrmView() {
+    const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow, app = page.document.getElementById('app')?.__vue_app__, forms = [], selects = {}, seen = new Set();
+    let editor;
+    function walk(v) {
+        if (!v || seen.has(v)) return;
+        seen.add(v);
+        const c = v.component;
+        if (c) {
+            const name = c.type.name || c.type.__name;
+            if (name === 'ApiSelect') { const id = c.vnode.el?.querySelector?.('input')?.id; if (id) selects[id.slice(10)] = c; return; }
+            if (name === 'BasicForm') forms.push(c.setupState);
+            if (c.exposed?.getEmailData) editor = c;
+            walk(c.subTree);
+        } else if (Array.isArray(v.children)) v.children.forEach(walk);
+        if (v.suspense) walk(v.suspense.activeBranch);
+    }
+    walk(app?._container?._vnode);
+    return { selects, form: forms.find(f => f.getSchema.some(s => ['category','category_id'].includes(s.field))), mail: forms.find(f => f.getSchema.some(s => s.field === 'template')), editor, page };
+}
+async function skCrmWait(get, check, error, ms = 120000) {
+    const end = Date.now() + ms;
+    for (;;) {
+        check(); const value = get(); if (value) return value;
+        if (Date.now() >= end) throw Error(error);
+        await new Promise(r => setTimeout(r, 250));
+    }
+}
+async function skCrmFields(config, check, visit = false, manual = false) {
+    const names = config.journals.split('\n').filter(x => x && x !== 'None'), multi = names.length > 1;
+    const view = await skCrmWait(() => { const v = skCrmView(); return v.form && (visit || manual || v.mail && v.editor) && v; }, check, 'CRM 表单未就绪');
+    const { form } = view;
+    async function choose(field, labels, multiple = false) {
+        const c = await skCrmWait(() => {
+            let n = view.selects[field];
+            if (!n || n.isUnmounted) view.selects = skCrmView().selects;
+            n = view.selects[field];
+            return n?.setupState.getOptions?.length && !n.setupState.loading && n;
+        }, check, '选项未加载：' + field);
+        const options = labels.map(label => {
+            const hits = c.setupState.getOptions.filter(o => !o.disabled && o.label === label);
+            if (hits.length !== 1) throw Error('选项不存在或不唯一：' + label);
+            return hits[0];
+        });
+        const values = options.map(o => o.value), value = multiple ? values : values[0], current = form.getFieldsValue()[field];
+        if (manual && current != null && current !== '' && (!Array.isArray(current) || current.length)) {
+            if (String(current) !== String(value)) throw Error('已有选择：' + field);
+            return options;
+        }
+        check();
+        if (c.props.disabled || c.attrs.disabled || c.vnode.props.disabled) throw Error('不可修改：' + field);
+        c.vnode.props['onUpdate:value']?.(value);
+        c.vnode.props.onChange(value, multiple ? options : options[0]);
+        await form.setFieldsValue({ [field]: value });
+        if (String(form.getFieldsValue()[field]) !== String(value)) throw Error('回读失败：' + field);
+        return options;
+    }
+    if (!visit) await choose('category_id', ['Scholar Visiting']);
+    await choose(visit ? 'category' : 'visit_category', [multi ? 'Multiple Journal' : 'Single Journal']);
+    if (names.length) view.journals = await choose(visit ? 'journals' : 'journal_ids', names, multi);
+    else if (!manual) throw Error('请选择期刊');
+    await choose('visit_type', [config.type]);
+    check(); return view;
+}
+function skCrmTemplate(label) {
+    const match = /^(Single\/Multiple Journal|Generic) Invitation Template - (CN|EN)$/.exec(label);
+    if (!match) throw Error('未知模板');
+    return (match[1] === 'Generic' ? 'generic-' : 'journal-') + match[2].toLowerCase();
+}
+function skCrmReplace(config, scholar, subject, message) {
+    const replace = (text, from, to) => {
+        if (!from) return text;
+        const pattern = skStringToRegex(from), literal = typeof pattern === 'string';
+        if (literal ? !text.includes(pattern) : !text.match(pattern)) throw Error('替换内容未匹配');
+        const last = scholar && skCrmSurname(scholar, config.template);
+        if (to.includes('{{lastname}}') && scholar && !last) throw Error('学者姓氏为空');
+        return text.replace(pattern, literal ? () => to : to).replaceAll('{{lastname}}', () => last || '{{lastname}}');
+    };
+    subject = replace(subject, config.s1, config.s2).trim();
+    const box = document.createElement('textarea');
+    box.innerHTML = message.replace(/<\/p>\s*<p>/gi, '\n\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '');
+    const body = replace(box.value, config.b1, config.b2);
+    if (!subject || !body.trim()) throw Error('主题或正文为空');
+    if (body !== box.value) {
+        const text = document.createElement('div'); text.textContent = body;
+        message = '<p>' + text.innerHTML.replace(/\n\n/g, '</p><p>').replace(/\n/g, '<br />') + '</p>';
+    }
+    if (config.action !== 'fill' && /\$\[|{{[^}]*}}/.test(subject + body + message)) throw Error('模板仍有未解析变量，请人工填写');
+    return { subject, message };
+}
+// 控制页只配置一次隐藏的原生表单，直接读取 CRM 拼好的模板、期刊名称及默认抄送，保留学者变量供每一行独立替换。
+async function skCrmPrepare(config, check) {
+    const { form, editor, journals } = await skCrmFields(config, check), template = skCrmTemplate(config.template);
+    if (form.getFieldsValue().scholar_id) throw Error('控制页已有学者，请重新打开');
+    editor.vnode.props.onTemplateChange(template);
+    await editor.proxy.$nextTick(); check();
+    const mail = await skCrmWait(() => {
+        const v = editor.exposed.getEmailData();
+        return v.template === template && v.message?.includes('$[scholar_name]') && v.subject && v.message === editor.props.emailProps.message && v.subject === editor.props.emailProps.subject && v;
+    }, check, '原生邮件模板加载失败');
+    const { category_id, visit_category, visit_type, is_regular_meeting, journal_ids } = form.getFieldsValue(), ids = [journal_ids].flat();
+    if (category_id !== 1 || visit_category !== (journals.length > 1 ? 2 : 1) || visit_type !== (config.type === 'Online' ? 1 : 2) || is_regular_meeting !== 0 || ids.length !== journals.length ||
+        !journals.every((o,i) => o.value === ids[i] && Number.isSafeInteger(o.value) && o.contact_email && mail.cc.includes(o.contact_email.trim())) || mail.attachments.length || mail.to) throw Error('CRM 表单或抄送校验失败');
+    return { category_id, visit_category, visit_type, is_regular_meeting, journal_ids: ids, template, subject: mail.subject, message: mail.message, cc: [...mail.cc], attachments: [] };
+}
+async function skCrmRequest(path, signal, data) {
+    signal.throwIfAborted();
+    const token = localStorage.getItem('X-AUTH-TOKEN');
+    if (!token || location.origin !== 'https://crm.mdpi.cn') throw Error('请先登录 CRM');
+    const headers = { Authorization: token, 'X-AUTH-TOKEN': token, 'Content-Type': 'application/json;charset=UTF-8' };
+    const response = await fetch('/api/' + path, { method: data ? 'POST' : 'GET', headers, body: data ? JSON.stringify(data) : undefined, cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(180000)]) });
+    if (!response.ok) throw Error('CRM HTTP ' + response.status);
+    const json = await response.json();
+    if (json?.status !== 1) throw Error('CRM 请求未通过');
+    return json.result;
+}
+function skCrmOtherEmails(raw) {
+    return (Array.isArray(raw) ? raw : String(raw || '').split(/[,;；\s]+/)).map(e => String(e || '').trim().toLowerCase()).filter(Boolean);
+}
+function skCrmExact(rows, email) {
+    if (!Array.isArray(rows)) throw Error('学者查询失败');
+    const primary = rows.filter(o => o.email?.trim().toLowerCase() === email);
+    const hits = primary.length ? primary : rows.filter(o => skCrmOtherEmails(o.other_email).includes(email));
+    if (hits.length > 1) throw Error('邮箱匹配不唯一');
+    return hits[0];
+}
+async function skCrmLookup(email, signal) {
+    return skCrmExact(await skCrmRequest('scholar/select?' + new URLSearchParams({email,type:1,id:0,_t:Date.now()}), signal), email);
+}
+async function skCrmCreate(config, prepared, email, signal, task) {
+    const base = await prepared;
+    signal.throwIfAborted();
+    const scholar = await skCrmLookup(email, signal);
+    if (!scholar) throw Error('未找到邮箱');
+    if (!Number.isSafeInteger(scholar.id) || scholar.id <= 0 || !scholar.name?.trim() || !Array.isArray(scholar.cards) || !Array.isArray(scholar.blacklist)) throw Error('学者信息不完整');
+    if (scholar.cards.length) throw Error('红黄牌已阻断，请人工核查');
+    const to = scholar.email?.trim() || '', susy = scholar.blacklist.length > 0;
+    if (!/^[^\s@]+@[^\s@]+$/.test(to)) throw Error('学者主邮箱无效');
+    const blocked = await skCrmRequest('email-invitations/email-blacklist?' + new URLSearchParams({email:to,_t:Date.now()}), signal).catch(() => null);
+    signal.throwIfAborted();
+    if (!Array.isArray(blocked)) throw Error('Fmail 未通过或检查失败');
+    if (blocked.length) throw Error('Fmail 黑名单禁邀');
+    const draft = config.action === 'draft';
+    if (!draft && config.action !== 'submit') throw Error('操作无效');
+    if (susy && !draft) throw Error('SuSy Blacklist 已阻止自动发送');
+    if (susy) task.warning = ' · SuSy Blacklist 提醒';
+    if (/[<>\r\n]/.test(scholar.name)) throw Error('请核查学者姓名');
+    const cc = [...new Set(base.cc.concat(skCrmOtherEmails(scholar.other_email)).map(e => e.trim()).filter(e => e && e.toLowerCase() !== to.toLowerCase()))];
+    if (cc.some(e => !/^[^\s@]+@[^\s@]+$/.test(e))) throw Error('请核查抄送地址');
+    const content = skCrmReplace(config, scholar, base.subject, base.message.replace(/\$\[scholar_name\]/g, () => scholar.name));
+    const payload = { ...base, ...content, scholar_id: scholar.id, scholar_email: to, to, cc, ...(draft ? {id:null} : {reply_note:''}) };
+    signal.throwIfAborted();
+    if (!/^\/email\/add\/?$/.test(location.pathname) || !/^#\/?sk-crm-batch$/.test(location.hash) || skCrmEditing()) throw Error('控制页已切换');
+    task.posting = true; task.row.textContent = (draft ? '保存中' : '提交中') + (task.warning || '');
+    const result = await skCrmRequest(draft ? 'email-invitations/draft' : 'email-invitations', signal, payload);
+    if (!/^[1-9]\d*$/.test(String(result?.id))) throw Error('未返回记录 ID');
+    return result.id;
+}
+async function skCrmFill(category, id) {
+    const href = location.href, visit = category?.id === 'form_item_category', events = new AbortController(), banner = document.createElement('div');
+    let cancelled = false, job, missing = '', warning = '', watched, state = '填写失败';
+    function notice(text, error = false) {
+        banner.replaceChildren(); banner.setAttribute('role', error ? 'alert' : 'status');
+        const msg = document.createElement('span'), close = document.createElement('button');
+        msg.textContent = text + warning; msg.style.cssText = 'user-select:text;cursor:text';
+        close.type = 'button'; close.textContent = '×'; close.setAttribute('aria-label', '关闭'); close.onclick = () => banner.remove();
+        close.style.cssText = 'border:0;background:transparent;color:inherit;font:bold 18px/1 system-ui;cursor:pointer;padding:0 2px;opacity:.75;flex:none';
+        banner.append(msg, close);
+        banner.style.cssText = 'position:fixed;z-index:10001;top:8px;left:50%;transform:translateX(-50%);padding:10px 14px 10px 18px;border-radius:6px;' +
+            'font:bold 15px/1.5 system-ui;display:inline-flex;align-items:center;gap:10px;max-width:min(92vw,760px);overflow-wrap:anywhere;' +
+            (error ? 'color:#ad1616;background:#fff1f0;border:2px solid #d22' : warning ? 'color:#894400;background:#fff8de;border:1px solid #c88316' : 'color:#174c82;background:#eef7ff;border:1px solid #3982be');
+        if (!banner.isConnected) document.body.append(banner);
+    }
+    function watch(target) {
+        for (const type of ['pointerdown','keydown','beforeinput','paste','drop','click']) target?.addEventListener(type, e => { if (e.isTrusted && !banner.contains(e.target)) cancelled = true; }, { capture:true,signal:events.signal });
+    }
+    function check() {
+        if (cancelled || location.href !== href || (category && !category.isConnected) || skCrmEditing(category)) throw Error('已中止填写');
+        if (!id) return;
+        if (job && (Date.now() >= job.expires || GM_getValue('skCrmStop:' + job.run))) throw Error('任务已停止或过期');
+        const doc = document.querySelector('iframe.tox-edit-area__iframe')?.contentDocument;
+        if (doc && watched !== doc) watch(watched = doc);
+    }
+    try {
+        watch(id ? document : category.closest('form, .ant-form'));
+        if (id) {
+            const k = 'skCrmJob:' + id;
+            job = await navigator.locks.request(k, async () => { const data = await GM.getValue(k); await GM.deleteValue(k); return data; });
+            if (job?.action !== 'fill' || !(job.expires > Date.now())) throw Error('无效、已使用或已过期任务');
+            notice('CRM Batch Add · ' + job.email);
+            category = await skCrmWait(() => document.getElementById('form_item_category_id'), check, 'CRM 表单未加载', 120000);
+        }
+        const config = job || { journals: skCrmJournal(GM_config.get('Journal')) || '', type: GM_config.get('CRM_VisitingType') };
+        const { form, editor, mail, page } = await skCrmFields(config, check, visit, !id);
+        if (!job) return;
+        const { email } = job, select = skCrmView().selects.scholar_id, model = editor.exposed;
+        if (!select || form.getFieldsValue().scholar_id || model.getEmailData().subject) throw Error('表单未就绪或已有内容');
+        select.vnode.props.onSearch(email);
+        const options = await skCrmWait(() => select.props.params.email === email && !select.setupState.loading && select.setupState.getOptions, check, '学者搜索超时');
+        const scholar = skCrmExact(options, email), targetTo = scholar?.email?.trim().toLowerCase() || email;
+        if (!scholar) {
+            if (await skCrmLookup(email, events.signal)) throw Error('学者选项未加载，请人工核查');
+            missing = '未找到匹配学者邮箱：' + email; notice(missing, true);
+        } else {
+            if (scholar.cards?.length) throw Error('红黄牌已阻断，请人工核查');
+            if (scholar.blacklist?.length) warning = ' · SuSy Blacklist 提醒';
+            check();
+            select.vnode.props['onUpdate:value'](scholar.value);
+            select.vnode.props.onChange(scholar.value, scholar);
+            await skCrmWait(() => {
+                if (/blocked by Fmail/i.test(category.closest('.mdpi-page-wrapper-content')?.textContent)) throw Error('Fmail 黑名单禁邀');
+                return model.getEmailData().to.trim().toLowerCase() === targetTo;
+            }, check, 'Fmail 未通过或检查失败');
+        }
+        check();
+        const template = skCrmTemplate(job.template);
+        editor.vnode.props.onTemplateChange(template);
+        const raw = await skCrmWait(() => {
+            const v = model.getEmailData();
+            return v.template === template && v.subject && v.message && v;
+        }, check, '模板加载失败');
+        const content = skCrmReplace(job, scholar, raw.subject, raw.message);
+        check(); await mail.setFieldsValue(content);
+        const compact = html => html.replace(/>\s+</g,'><').trim();
+        await skCrmWait(() => {
+            const data = model.getEmailData(), frame = document.querySelector('iframe.tox-edit-area__iframe'), tiny = frame && page.tinymce?.get(frame.id.replace(/_ifr$/, ''));
+            return tiny?.initialized && data.subject === content.subject && compact(data.message) === compact(content.message) && compact(tiny.getContent()) === compact(content.message);
+        }, check, '主题或正文同步失败');
+        if (missing) { state = '未找到邮箱'; return; }
+        await form.validate(); await model.handleSubmit(); check();
+        if (form.getFieldsValue().scholar_id !== scholar.value || model.getEmailData().to.trim().toLowerCase() !== targetTo) throw Error('收件人核验失败');
+        state = '已完成'; notice('已填写 · ' + email);
+    } catch (e) {
+        if (id) { state = e.message || '表单校验失败'; notice((missing ? missing + ' · ' : '') + state, true); }
+        else if (!cancelled) console.warn('[SusyModifier] CRM autofill:', e);
+    } finally {
+        events.abort();
+        if (id) { const channel = new BroadcastChannel('skCrmBatch'); channel.postMessage({ id, state: state + warning }); channel.close(); }
+    }
+}
 
 function skIconLink(href, src, attributes = {}, imageAttributes = {}) { return $('<a>').attr(attributes).attr('href', href).append($('<img>').attr(imageAttributes).attr('src', src)); }
 function skSelectOption(sel, text) {
@@ -4795,7 +5043,7 @@ function skGetJid(s){const journals={
     biosensors:108,biosphere:645,biotech:462,birds:415,blockchains:516,blsf:510,brainsci:91,buildings:67,businesses:427,cancers:23,cancersurviv:760,carbon:195,cardiogenetics:473,cardiovascmed:679,catalysts:27,cells:32,ceramics:240,
     challenges:103,chemeco:751,chemengineering:155,chemistry:350,chemosensors:161,chemproc:406,children:159,chips:515,cimb:497,civileng:299,cleantechnol:305,climate:143,clinbioenerg:625,clinpract:482,clockssleep:288,cmd:330,cmtr:629,
     coasts:487,coatings:107,colloids:253,colorants:501,commodities:531,complexities:647,complications:582,compounds:441,computation:123,computers:26,condensedmatter:214,conservation:440,constrmater:467,cosmetics:125,covid:493,crafts:660,
-    crops:451,cryo:591,cryptography:213,crystals:28,csmf:543,ctn:495,culture:672,curroncol:476,dairy:289,data:176,ddc:575,dentistry:144,dermato:396,dermatopathology:400,designs:227,devices:572,dgg:762,dhi:684,diabetology:389,diagnostics:41,
+    crops:451,cryo:591,cryptography:213,crystals:28,csmf:543,ctn:495,culture:672,curroncol:476,dairy:289,data:176,ddc:575,decisions:833,dentistry:144,dermato:396,dermatopathology:400,designs:227,devices:572,dgg:762,dhi:684,diabetology:389,diagnostics:41,
     dietetics:520,digital:416,disabilities:426,diseases:126,diversity:17,dna:450,drones:259,drugreact:713,drylandsci:704,dynamics:428,earth:385,ebj:468,ece:776,ecm:585,"eco-environsci":777,ecologies:356,econometrics:142,economies:151,
     edm:662,education:84,eesp:632,ejihpe:361,electricity:404,electrochem:306,electronicmat:397,electronics:127,embodiedintell:717,encyclopedia:449,endocrines:386,energies:7,eng:391,engproc:402,entomology:533,entropy:5,environments:83,
     environremediat:676,environsciproc:412,enzymology:772,epidemiologia:388,epigenomes:198,epilepsy:750,esa:613,etm:720,famsci:601,fclam:719,fea:729,fermentation:196,fibers:128,fintech:509,fire:319,fishes:212,fluids:192,foods:169,
@@ -4995,35 +5243,128 @@ function skOpenUrls() {
     }
 }
 
+// 批量加审稿人的名单：稿件链接或稿件号后面的邮箱都归这篇稿件；空行、多余空格和备注文字不影响，同一篇里重复的邮箱只算一次
+function skParseReviewerTasks(text) {
+    const tasks = new Map(); let target = '';
+    for (const [, path, email, id] of String(text).matchAll(/susy\.mdpi\.com(\/user\/[\w/-]+)\S*|([\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]*\w)|\b([a-z][a-z-]*-\d{6,})\b/gi)) {
+        if (email) tasks.set(target + ' ' + email.toLowerCase(), { target, email }); else target = path || id.toLowerCase();
+    }
+    return [...tasks.values()];
+}
+
+// 批量加审稿人，Ctrl+E 面板和 [Full Version] 共用：在同一个 iframe 里逐个点 SuSy 自己的 Next 和 Proceed，稿件页的审稿人名单里出现这个人才算已加。
+// 失败或结果不明时一律重新加载稿件页，拿到新 token、核对过最新名单再重试，避免重复提交。
+function skReviewerBatch(input, button, output, fixedFrame) {
+    const LABEL = { added: '✅ 已加', exists: '☑️ 原本就在', refused: '⛔ 不能加', failed: '❌ 重试后仍失败', skipped: '⏹ 没有处理' };
+    const startText = button.text(), textOf = el => (el?.textContent || '').replace(/\s+/g, ' ').trim(), tooFast = text => /Operation too frequently/i.test(text);
+    let running, stopped, notice, wake, frame, page, paths, gap;
+    const sleep = ms => new Promise(resolve => { const timer = setTimeout(resolve, stopped ? 0 : ms); wake = () => { clearTimeout(timer); resolve(); }; });
+    // 由 DOM 变化和 load 事件触发检查，轮询只兜底：标签页放到后台时，定时器会被浏览器大幅降频
+    const until = (test, ms, cancellable = false) => new Promise(resolve => {
+        const check = () => { const value = test(); if (value) finish(value); }, watch = new MutationObserver(check), poll = setInterval(check, 500), limit = setTimeout(() => finish(), ms);
+        const finish = value => { clearInterval(poll); clearTimeout(limit); watch.disconnect(); frame.removeEventListener('load', check); resolve(value); };
+        if (frame.contentDocument) watch.observe(frame.contentDocument, { childList: true, subtree: true, attributes: true });
+        wake = cancellable ? () => finish() : null; frame.addEventListener('load', check); check();
+    });
+    // 触发一次跳转，等新页面可读就返回；登录页、断网错误页跨域读不到，返回 null
+    const load = async (go, ms) => {
+        const old = frame.contentDocument; let loaded = false; frame.addEventListener('load', () => { loaded = true; }, { once: true }); go();
+        return (await until(() => { const doc = frame.contentDocument; return (doc ? doc !== old && doc.URL !== 'about:blank' && doc.readyState !== 'loading' : loaded) && { doc }; }, ms))?.doc;
+    };
+    const findPage = async id => { // 稿件号换成稿件页地址。请求失败时返回 undefined，由外层重试；接口偶尔先返回空，问三次都没有才算找不到
+        for (let n = 0; n < 3; n++) {
+            if (n) await sleep(1000); if (stopped) return;
+            const list = await fetch('/ajax/submission_get_manuscripts?term=' + id, { signal: AbortSignal.timeout(30000) }).then(res => res.json()).catch(() => { }); if (!Array.isArray(list)) return;
+            const hit = list.find(item => item.value?.toLowerCase() === id); if (hit) return hit.url;
+        }
+        return '';
+    };
+    const listed = (doc, email, id) => [...doc?.querySelectorAll('[id^="curReviewer"]') || []].some(row => row.id === 'curReviewer' + id || textOf(row).toLowerCase().split(/[\s,;<>()]+/).includes(email.toLowerCase()));
+    // 读 Next 的查询结果：数组是这个邮箱的最终结论，{ go } 表示 SuSy 给了 Proceed，{ why } 表示需要重试，null 表示还在查
+    const readCheck = (doc, next, dialogs) => {
+        if (frame.contentDocument !== doc) return { why: '稿件页中途跳转' };
+        const warn = doc.querySelector('.reviewWarn'), go = warn?.querySelector('#keepRviewer');
+        if (go) return { go, id: /invitations-history\\?\/(\d+)/.exec(textOf(doc.querySelector('#json_reviewer')))?.[1] };
+        const text = textOf(warn), refusal = textOf(doc.querySelectorAll('.jconfirm-content')[dialogs]) || textOf(doc.querySelector('#email_status'));
+        if (tooFast(refusal + text)) return { why: '操作太频繁' }; if (/CSRF token is invalid/i.test(refusal + text)) return { why: 'CSRF 失效' };
+        if (refusal) return ['refused', refusal];
+        if (doc.querySelector('#specialBackBtn')) return [/already been proposed\/invited for this manuscript/i.test(text) ? 'exists' : 'refused', text.slice(Math.max(0, text.indexOf('WARNING!'))).slice(0, 200)];
+        if (text) return { why: text.slice(0, 200) };
+        return next.disabled ? null : next.style.display === 'none' ? ['refused', 'SuSy 里没有这个人的资料，要手动填写'] : { why: '查询失败' };
+    };
+    const needHuman = () => { stopped = true; notice = 'SuSy 要求人工验证，已停下。请打开稿件页完成验证，再重新开始。'; return ['skipped', '需要人工验证']; };
+    const addOne = async ({ target, email, head }, say) => {
+        let id, sent, why; if (!target) return ['refused', '前面没有稿件链接或稿件号'];
+        for (let retry = 0; ; retry++) { // 最多重试 5 次，之后再读一次名单才算失败
+            if (stopped && !sent) return ['skipped'];
+            if (retry) { page = null; if (retry < 6) gap = Math.min(gap * 2, 60000); say(why + (retry < 6 ? `，${gap / 1000} 秒后第 ${retry} 次重试` : '，最后再核对一次名单')); await sleep(retry < 6 ? gap : 3000); }
+            const path = target[0] === '/' ? target : paths[target] ??= await findPage(target); if (path === '') return stopped ? ['skipped'] : ['refused', '找不到这篇稿件，可能没有权限'];
+            if (path && !/^\/user\/[\w-]+\/process_form\/[\w-]+$/.test(path)) return ['refused', '请使用稿件处理页链接'];
+            if (path && (page?.path !== path || page.doc !== frame.contentDocument)) { say('打开稿件页'); page = { path, doc: await load(() => { frame.src = path; }, 60000) }; }
+            const doc = path && page.doc, form = doc?.querySelector('#reviewersForm'), box = form?.querySelector('#form_email'), next = form?.querySelector('#nextBtn'), token = form?.querySelector('[name="form[_token]"]'), title = doc?.title || '';
+            if (/-\d{6,}/.test(title)) head.text(title.split('|')[0].trim());
+            if (listed(doc, email, id)) return [sent ? 'added' : 'exists'];
+            if (stopped) return ['skipped', why];
+            const unavailable = !doc || !box && !!doc.querySelector('input[type=password]');
+            if (retry === 6) { stopped = unavailable; return ['failed', why]; } // 连稿件页都打不开时，后面的也不用再试
+            if (unavailable) { why = '稿件页打不开，可能断网或需要重新登录'; continue; }
+            if (/just a moment|attention required/i.test(title) || doc.querySelector('#challenge-stage')) return needHuman();
+            if (!box && (tooFast(textOf(doc.body)) || /\b5\d\d\b/.test(title))) { why = tooFast(textOf(doc.body)) ? '操作太频繁' : title; continue; }
+            if (!box || !next) return ['refused', `稿件页没有加审稿人的入口：${textOf(doc.querySelector('strong.margin-horizontal-1')) || title}`];
+            const wait = skSusyCooldown('reviewer', gap); if (wait > 0) await sleep(wait); if (stopped) return ['skipped', why]; say('查询');
+            const oldToken = token?.value, dialogs = doc.querySelectorAll('.jconfirm-content').length; box.value = email;
+            // 必须真的点 Next：SuSy 靠这一下更新表单的 CSRF token，用 ?finder2_reviewer_email= 打开则不会更新。页面脚本没绑定好时点了没反应，隔半秒再点
+            for (let n = 0; n < 40 && !stopped && !next.disabled && !textOf(doc.querySelector('#email_status')); n++) { next.click(); if (!next.disabled) await sleep(500); }
+            if (stopped) return ['skipped'];
+            let result = await until(() => readCheck(doc, next, dialogs), 60000, true); if (stopped) return ['skipped'];
+            if (!result || result.why) { await sleep(1000); result = readCheck(doc, next, dialogs) || { why: '查询超时' }; } // SuSy 的提示框会晚一步弹出，稍等再看一次
+            if (Array.isArray(result)) { const back = doc.querySelector('#specialBackBtn'); if (back) back.click(); else page = null; return result; }
+            if (result.why) { why = result.why; continue; }
+            const human = form.querySelector('[name="cf-turnstile-response"]'); if (human && !await until(() => human.value, 20000, true)) return stopped ? ['skipped'] : needHuman();
+            await until(() => !token || token.value !== oldToken, 10000, true); if (stopped) return ['skipped'];
+            if (frame.contentDocument !== doc || box.value !== email || !result.go.isConnected || result.go.disabled || !result.go.getClientRects().length) { why = 'Proceed 不可用或表单已变化'; continue; }
+            id = result.id; sent = true; say('提交'); const res = page.doc = await load(() => result.go.click(), 90000), body = textOf(res?.body);
+            if (/just a moment|attention required/i.test(res?.title) || res?.querySelector('#challenge-stage')) return needHuman();
+            if (listed(res, email, id)) { gap = Math.max(1500, gap / 2); return ['added']; }
+            const error = [...res?.querySelectorAll('.notify-danger .message, #addReviewerForm .error') || []].map(textOf).find(Boolean); if (error && error === why && !tooFast(body) && !/CSRF token is invalid/i.test(body)) { page = null; return ['refused', error]; }
+            why = !res ? '提交后没有回应' : /CSRF token is invalid/i.test(body) ? 'CSRF 失效' : tooFast(body) ? '操作太频繁' : error || '提交后名单里没有这个人';
+        }
+    };
+    button.on('click', async () => {
+        if (running) { stopped = true; wake?.(); button.prop('disabled', true); return; }
+        const tasks = skParseReviewerTasks(input.val()), count = {}, status = $('<div>').appendTo(output.empty()); let head;
+        if (!tasks.length) { status.text('没有识别到邮箱'); return; }
+        running = true; stopped = false; notice = ''; page = null; paths = {}; gap = 1500; input.prop('disabled', true); button.text('Stop');
+        frame = fixedFrame || $('<iframe inert style="position: fixed; left: -9999px; width: 1200px; height: 800px;"></iframe>').appendTo('body')[0];
+        tasks.forEach((task, i) => {
+            if (task.target !== tasks[i - 1]?.target) head = $('<b style="display: block; margin-top: 6px;">').text(task.target || '（没有稿件）').appendTo(output);
+            task.head = head; task.row = $('<div>').text('⏳ ' + task.email).appendTo(output);
+        });
+        for (const [i, task] of tasks.entries()) {
+            status.text(`正在处理 ${i + 1}/${tasks.length}`);
+            const [state, note] = stopped ? ['skipped'] : await addOne(task, text => task.row.text(`⏳ ${task.email}：${text}`)).catch(error => { page = null; return ['failed', String(error)]; });
+            count[state] = (count[state] || 0) + 1; task.row.text(`${LABEL[state]}：${task.email}${note ? `（${note}）` : ''}`);
+        }
+        status.text(Object.keys(LABEL).filter(state => count[state]).map(state => `${LABEL[state]} ${count[state]}`).join('，') + (notice && '。' + notice));
+        if (!fixedFrame) $(frame).remove(); running = false; input.prop('disabled', false); button.prop('disabled', false).text(startText);
+    });
+}
+
 function skAddReviewers() {
     if ($("#add_susie").length) {
         if ($("#add_susie").css("display") == "none") { $("#add_susie").css("display", "block"); } else { $("#add_susie").css("display", "none") }
     } else {
-        $("body").append(`<div id='add_susie' role='dialog' style='position: fixed; height: 350px; width: 350px; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 101; background-color: #ECEFF1; box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2); border-radius: 5px;
+        $("body").append(`<div id='add_susie' role='dialog' style='position: fixed; width: 350px; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 101; background-color: #ECEFF1; box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2); border-radius: 5px;
         overflow: hidden;'> <div id='add_susie_header' style='background-color: #546E7A; color: white; padding: 10px 15px; font-size: 15px; border-top-left-radius: 5px; border-top-right-radius: 5px; cursor: move;'> <span>Add Reviewers [Ctrl+E] <a href='/user/settings#reviewer'
         target=_blank style='color: #CFD8DC;'>[Full Version]</a></span>
         <button type='button' onclick='document.getElementById("add_susie").style.display="none"' style='float: right; border: none; background-color: transparent; color: white; font-size: 20px; cursor: pointer;'>&times;</button> </div> <div style='padding: 20px;'>
         <textarea id="add_susie_t" class="manuscript-add-note-form" placeholder="Example:\nmathematics-xxxxxx\naaa@aaa.edu\nbbb@bbb.edu (in USA now)\nhttps://susy.mdpi.com/user/xxxxxxxxxxxx\nccc@ccc.edu ddd@ddd.edu" minlength="1" maxlength="20000"
         rows="10" spellcheck="false" style='width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #ccc; border-radius: 4px;'></textarea>
-        <button id="add_susie_b" class="submit" style='background-color: #546E7A; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; margin-top: 10px;'>Submit</button></div></div>`);
+        <button id="add_susie_b" class="submit" style='background-color: #546E7A; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; margin-top: 10px;'>Submit</button>
+        <div id="add_susie_r" style="max-height: 240px; margin-top: 10px; overflow-y: auto; overflow-wrap: anywhere; font-size: 12px;"></div></div></div>`);
         skMakeDraggable(document.getElementById("add_susie"), document.getElementById("add_susie_header"));
         $("#add_susie_t").trigger("focus");
-        $("#add_susie_b").on("click", function () {
-            let myArray, add_id, emailArray, rdline = String($("#add_susie_t").val()).split("\n");
-            rdline.forEach((line, _) => {
-                if ((myArray = /(https:\/\/susy\.mdpi\.com\/user.+|\w+-\d{6,})/.exec(line)) !== null) {
-                    add_id = myArray[0];
-                }
-                const emailPattern = /\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*/g;
-                while ((emailArray = emailPattern.exec(line)) !== null) {
-                    if (!add_id) break;
-                    const targetUrl = add_id.startsWith("https://")
-                        ? add_id + "?finder2_reviewer_email=" + emailArray[0]
-                        : window.location.origin + "/build/img/design/susy-logo.png?term=" + add_id + "&finder2_reviewer_email=" + emailArray[0];
-                    setTimeout(() => GM_openInTab(targetUrl, true), skSusyCooldown('reviewer', 1500));
-                }
-            });
-        });
+        skReviewerBatch($("#add_susie_t"), $("#add_susie_b"), $("#add_susie_r"));
     }
 }
 
@@ -5715,194 +6056,244 @@ body:where(.sk-work-login){margin:0;min-height:100%;background:#f3f6f8;color:#26
 var { icon_mrs, icon_magnifier, icon_pencil, icon_mail, icon_note, icon_note_add, icon_arrow, icon_book, icon_plus, icon_users, icon_webs, icon_scopus, icon_retractiondatabase, icon_researchgate } = JSON.parse(skDecodeResourceText('icons') || '{}');
 
 // --- Embedded SuSy Scholar Screener (minified; edit Scholar-screening.user.js) ---
-!function(){"use strict";if("undefined"!=typeof window&&window.top!==window)return;if("undefined"!=typeof window&&!globalThis.__GE_SCREEN_TEST__&&!GM_getValue("isUserNameMatch",!1))return;const e="undefined"!=typeof jQuery?jQuery:globalThis.jQuery,t="susy_ge_screener_",n=
-"susy_ge_scopus_bridge_",s="ge_screen_request",r="ge_screen_channel",i="GE_Check_SI_ID",a="342143",o=Number.POSITIVE_INFINITY,c="[工作中] Scopus Scholar Screening — 请勿关闭",l=Object.freeze({AGRI:"Agricultural and Biological Sciences",ARTS:"Arts and Humanities",BIOC:
-"Biochemistry, Genetics and Molecular Biology",BUSI:"Business, Management and Accounting",CENG:"Chemical Engineering",CHEM:"Chemistry",COMP:"Computer Science",DECI:"Decision Sciences",DENT:"Dentistry",EART:"Earth and Planetary Sciences",ECON:
-"Economics, Econometrics and Finance",ENER:"Energy",ENGI:"Engineering",ENVI:"Environmental Science",HEAL:"Health Professions",IMMU:"Immunology and Microbiology",MATE:"Materials Science",MATH:"Mathematics",MEDI:"Medicine",MULT:"Multidisciplinary",NEUR:"Neuroscience",NURS:
-"Nursing",PHAR:"Pharmacology, Toxicology and Pharmaceutics",PHYS:"Physics and Astronomy",PSYC:"Psychology",SOCI:"Social Sciences",VETE:"Veterinary"}),u=Object.freeze({email:"Scopus（通过邮箱匹配）",orcid:"Scopus（通过 ORCID 匹配）","name-affil":"Scopus（通过姓名+机构匹配）",
-susy:"Scopus（来自 SuSy 链接）"}),d={yes:"✓",no:"✕","not-applicable":"∅",pending:"…"},m=/[A-Z0-9](?:[A-Z0-9.!#$%&'*+/=?^_`{|}~-]*[A-Z0-9])?@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+/gi,p=Object.freeze({queryMode:"scopus",
-minimumHIndex:8,subjectName:"Mathematics",maximumSubjectRank:5,minimumSubjectPercentage:null,maximumRejectionRate:50,minimumRejectionRateSubmissions:3,minimumSubmissionsPastThreeYears:5,submissionScore:1,minimumReviewsPastYear:2,minimumReviewAcceptRate:30,reviewScore:1,
-geRoleScore:2,geInterestScore:1,inactivePubYears:5,inactivePubPenalty:2,inactiveInviteLimit:5,inactiveInvitePenalty:1,mailLookbackDays:180,minimumRecentMails:1,recentMailScore:1}),g=Object.freeze(["Guest Editor","Topic Editor","Editorial Board Member","Section Board Member",
-"Topical Advisory Panel Member","Section Editor","Academic Editor","Associate Editor","Editor-in-Chief"]),f=Object.freeze({eligible:{label:"合适",suitable:!0},scopus:{label:"基础通过",suitable:null},unsuitable:{label:"不合适",suitable:!1},review:{label:"待复核",suitable:
-null}}),h={channelId:"",requestKey:"",readyKey:"",workerHandle:null,readyPromise:null,requests:new Map,pending:new Map,cleanupRegistered:!1};function b(e,t=0){const n=Number(e);return Number.isFinite(n)?n:t}function y(e){if(null==e||""===e||"boolean"==typeof e)return null;
-const t=Number(e);return Number.isInteger(t)&&t>1800?t:null}function w(e,t,n,s){if(""===e||null==e||"boolean"==typeof e)return s;const r=Number(e);return Number.isFinite(r)?Math.min(n,Math.max(t,r)):s}function v(e){return Array.from(new Set(e.filter(Boolean)))}function S(e){
-return String(e||"").replace(/\u00a0/g," ").replace(/\s+/g," ").trim()}function x(e){return v((String(e||"").match(m)||[]).map(e=>e.toLowerCase()))}function I(e,t){const n=x(e)[0]||"",s=x(t)[0]||"";if(!n||!s)return!1;if(n===s)return!0;const[r,i]=n.split("@"),[a,o]=s.split(
-"@"),c=r.replace(/\+.*/,"").replace(/[^a-z0-9]/g,""),l=a.replace(/\+.*/,"").replace(/[^a-z0-9]/g,"");return(i===o||i.endsWith(`.${o}`)||o.endsWith(`.${i}`))&&c.length>=3&&c===l}function P(e){const t=/^(?:prof|professor|dr|doctor|mr|mrs|ms|miss|sir|jr|sr|phd|md)$/;return S(
-e).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[’']/g,"").replace(/[^\p{L}\p{N}]+/gu," ").split(" ").filter(e=>e&&!t.test(e))}function k(e,t){const n=P(e),s=P(t);if(!n.length||!s.length)return!1;if(n.join(" ")===s.join(" "))return!0;const[r,i]=n.length<=
-s.length?[n,s]:[s,n];if(r.length<2)return!1;const a=new Set;return r.every(e=>{const t=i.findIndex((t,n)=>!a.has(n)&&(e===t||1===e.length&&t.startsWith(e)||1===t.length&&e.startsWith(t)));return!(t<0||(a.add(t),0))})}function j(e){const t=S(e).replace(
-/This link is disabled\.?/gi,"").replace(/\bBlocked\s+Info\b/gi,"").replace(/\bEdit\s+Reviewer\b/gi,"").replace(/^(?:Info|CRM|Overview:?)\s+/i,"").replace(/\s+Info$/i,"").trim();return!t||/^(?:info|crm|edit|n\/?a|none|null|undefined|unknown|-+|—+)$/i.test(t)||
-/@|https?:\/\//i.test(t)||!/\p{L}/u.test(t)?"":t}function R(e){const t=S(e).replace(/This link is disabled\.?/gi,"").replace(/^Info\s+/i,"").trim();if(!t)return"";const n=t.replace(/^\d+\s*/,"").split(/[,;，；]/).map(e=>S(e.replace(/\b\d{4,6}\b/g,""))).filter(Boolean),s=
-/\b(university|univ\.?|universit\S*|institute|inst\.?|academy|polytechnic|politecnico|hochschule|college|hospital|cnrs|inria|csic|infn|cern|egyetem)\b/i,r=/\b(department|dept\.?|school of|faculty of|college of|laboratory|key lab|division|ministry|group|program)\b/i;
-return n.find(e=>s.test(e)&&!r.test(e))||n.find(e=>s.test(e))||(1===n.length?n[0]:"")}function $(e){return[...e].sort((e,t)=>b(t.hIndex,-1)-b(e.hIndex,-1)||b(t.documentCount,-1)-b(e.documentCount,-1))[0]||null}function M(e){return S(e).toLowerCase()}const C=Object.freeze({
-jan:0,january:0,feb:1,february:1,mar:2,march:2,apr:3,april:3,may:4,jun:5,june:5,jul:6,july:6,aug:7,august:7,sep:8,sept:8,september:8,oct:9,october:9,nov:10,november:10,dec:11,december:11});function E(e){const t=S(e),n=t.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);if(n){const e=
-new Date(Number(n[1]),Number(n[2])-1,Number(n[3]));return Number.isNaN(e.getTime())?null:e}const s=t.match(/\b(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\b/);if(!s)return null;const r=C[s[2].toLowerCase()];if(!Number.isInteger(r))return null;const i=new Date(Number(s[3]),r,Number(s[
-1]));return Number.isNaN(i.getTime())?null:i}function A(e,t=new Date){const n=e instanceof Date?e:E(e);if(!n)return!1;const s=new Date(t.getTime());s.setHours(0,0,0,0),s.setFullYear(s.getFullYear()-1);const r=new Date(t.getTime());return r.setHours(23,59,59,999),n>=s&&n<=
-r}function N(e){const t=(new DOMParser).parseFromString(String(e||""),"text/html"),n=S(t.title),s=t.body?.innerText||t.body?.textContent||"";if(/sign in|log in|login/i.test(n)&&/password/i.test(s))throw new Error("登录状态已失效。");return t}function Y(e){return(
-e.body?.innerText||e.body?.textContent||"").replace(/\u00a0/g," ")}function G(e){return S(e?.innerText||e?.textContent||"")}function T(t){return e("table",t).get().map(t=>e("tr",t).get().map(t=>e("th,td",t).get().map(G)))}function _(e,t){for(const n of e){const e=
-n.findIndex(e=>t.every(t=>e.some(e=>S(e).toLowerCase()===t.toLowerCase())));if(e>=0)return{headers:n[e],rows:n.slice(e+1).filter(e=>e.some(Boolean))}}return{headers:[],rows:[]}}function L(t){for(const n of e("a[href]",t)){const e=String(n.href||"").match(
-/scopus\.com\/(?:authid\/detail\.uri\?[^#]*authorId=|pages\/authors\/)(\d+)/i);if(e)return e[1]}const n=Y(t).match(/scopus\.com\/(?:authid\/detail\.uri\?[^\s]*authorId=|pages\/authors\/)(\d+)/i);return n?n[1]:null}function D(t){for(const n of e("a[href]",t)){const e=String(
-n.getAttribute("href")||n.href||"").match(/\/(?:reivewer\/managment|reviewer\/management)\/edit\/(\d+)/i);if(e)return e[1]}const n=e('[data-auto-load-url*="/list/reviewer/invitations-history/"]',t)[0];return String(n?.getAttribute("data-auto-load-url")||"").match(
-/invitations-history\/(\d+)/i)?.[1]||null}function V(e){return v(String(e||"").split(/\r?\n/).flatMap(e=>g.filter(t=>new RegExp(`^\\s*(?:[-•]\\s*)?${t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}\\s+(?:of|for|in)\\s+\\S`,"i").test(e))))}function B(e){const t=String(e||
-"").toLowerCase();return"grey"===t?"Gray":t?`${t[0].toUpperCase()}${t.slice(1)}`:""}function F(t,n=new Date){const s=N(t),r=Y(s);if(!/Overview:/i.test(r))throw new Error("Info 页面异常");const i=r.search(/Voucher Record|reviewer information:/i),a=S(i>=0?r.slice(0,i):r.slice(
-0,12e3)),o=e('[data-section="reviewer-profile"] a',s).get().find(e=>/Edit\s+Reviewer/i.test(G(e))),c=j(o?e(o).prev("b").text():"")||j(e('[data-section="reviewer-profile"] b',s).first().text())||j(e('[data-section="editors"] b',s).first().text())||j(e(
-'[data-section="account-info"] b',s).first().text()),l=a.match(/Overview:\s*\S+\s+(?:CRM\s+)?(.+?)\s*\([^)]*\)\s*(?:registered on (?:SUSY|SciProfiles)|is:|$)/i),u=new Map;e('[data-section="submitted-manuscripts"] table tr',s).each((t,n)=>{const s=e(".status",n)[0],r=e(
-".submission-date",n)[0];if(!s&&!r)return;const i=e(".msid",n).get().map(G).find(e=>e&&!/^Manuscript Summary$/i.test(e))||`sub-${t}`;u.has(i)||u.set(i,{status:G(s),date:r?.getAttribute("title")||G(r)})});const d=Array.from(u.values()),m=d.filter(e=>!/\bwithdrawn\b/i.test(
-e.status)),p=Array.from(r.matchAll(/submitted\s+(\d+)\s+manuscripts?/gi),e=>Number(e[1])).reduce((e,t)=>e+t,0),f=e('[data-section="editors"]',s)[0],h=f?Y({body:f}):"",y=f?g.filter(e=>new RegExp(`\\bis:\\s*${e.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}\\s+(?:of|for|in)\\s+\\S`,
-"i").test(h)):[],w=v(e("[title]",s).get().filter(t=>!e(t).closest("#same-scholar-profile-info, .suspected-same-scholar-container").length).map(e=>B(String(e.getAttribute("title")||"").match(/\bEthics?\s+(Red|Orange|Yellow|Gray|Grey)\s+Card\b/i)?.[1]))),x=e(
-'[data-section="reviewer-profile"] tr',s).get().find(t=>/^Affiliation$/i.test(G(e("th",t)[0]))),I=x?S(G(e("td",x)[0])).replace(/This link is disabled\.?/gi,""):"",P=a.match(/\b(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\b/i)?.[1]||"",{latestYear:k,matched:R}=function(e,t=new Date){
-const n=t.getFullYear()-(t.getMonth()<3?1:0),s=new Date(t.getTime());s.setHours(23,59,59,999);const r=[];for(const t of e){if(/\bwithdrawn\b/i.test(t.status))continue;const e=t.date instanceof Date?t.date:E(t.date);if(!e||e>s)continue;const i=n-e.getFullYear();i>=0&&i<3&&
-r.push({record:t,index:i})}return{latestYear:n,matched:r}}(m,n),$=Array.from({length:3},(e,t)=>({year:k-t,count:0}));let M=0;for(const{record:e,index:t}of R)$[t].count+=1,/^rejected\b/i.test(e.status)&&(M+=1);return{name:c||j(l?.[1]||""),affiliation:I,orcid:P,submitted:
-d.length?m.length:p,rejected:m.filter(e=>/^rejected\b/i.test(e.status)).length,submittedByYear:$,rejectedPastThreeYears:M,reviewed:b(r.match(/reviewed\s+(\d+)\s+manuscripts?/i)?.[1]),scopusId:L(s),reviewerId:D(s),ethicsCards:w,roles:y,roleHistory:y.length>0}}function H(t){
-const n=N(t),s=Y(n),r=e('button,input[type="button"],input[type="submit"],a',n).get().filter(e=>{const t=String(e.getAttribute("style")||"").toLowerCase();return!e.hasAttribute("hidden")&&"true"!==e.getAttribute("aria-hidden")&&
-!/display\s*:\s*none|visibility\s*:\s*hidden/.test(t)&&!/(^|\s)(hide|hidden|d-none)(\s|$)/i.test(String(e.className||""))}).map(e=>S(e.innerText||e.textContent||e.value||"")).filter(Boolean).some(e=>/^Proceed$/i.test(e)),i=/publishers\s+and\s+MEs\s+can\s+add\s+GEs/i.test(s)?
-"not-applicable":r?"yes":"no",a=T(n),o=_(a,["Special Issue","Status"]),c=o.headers.findIndex(e=>/^Status$/i.test(e)),l=o.rows.map(e=>({specialIssue:e[0]||"",journal:e[1]||"",status:c>=0?M(e[c]):"",cells:e})),u=_(a,["Role","Journal","Status"]),d=u.headers.findIndex(
-e=>/^Status$/i.test(e)),m=u.rows.map(e=>({role:e[0]||"",journal:e[1]||"",status:d>=0?M(e[d]):"",cells:e})),p=l.map(e=>e.status).filter(Boolean),f=S(s),h=j(f.match(/Name:\s*(.*?)\s*Title:/i)?.[1]||""),y=S(f.match(
-/Affiliation:\s*(.*?)\s*(?:Homepage:|H-index:|Scilit|Research keywords:|Notes:|----)/i)?.[1]||"").replace(/This link is disabled\.?/gi,"").replace(/^Info\s+/i,"").trim(),w=p.filter(e=>/^accepted\b/.test(e)).length,x=p.filter(e=>/^interested\b/.test(e)).length,I=p.filter(
-e=>/^declined\b/.test(e)).length,P=p.filter(e=>e&&"proposed"!==e).length,k=m.filter(e=>/^(?:online|active|completed|closed|expired|offline|resigned)\b/.test(M(e.status))&&e.journal&&g.some(t=>M(t)===M(e.role))),R=v(e("p,li,td,div",n).get().flatMap(e=>V(G(e)))),$=v([...R,
-...k.map(e=>e.role)]);if(!r&&!/E-?Mail:|Name:|not allowed to invite|Special Issue|publishers\s+and\s+MEs\s+can\s+add\s+GEs/i.test(s))throw new Error("GE 页面异常");return{hasProceed:r,proceedStatus:i,ethicsCards:v(e(".card-badge",n).get().filter(t=>!e(t).closest(
-"#same-scholar-profile-info, .suspected-same-scholar-container").length).map(e=>B(String(e.className||"").match(/\bcard-(red|orange|yellow|gray|grey)\b/i)?.[1]))),name:h,affiliation:y,hIndex:b(f.match(/H-index:\s*(\d+)/i)?.[1],null),scopusId:L(n),roleRows:k,roles:$,
-acceptedCount:w,interestedCount:x,declinedCount:I,attemptCount:P,roleHistory:$.length>0}}function O(e){const t=N(e),n=Y(t);if(!/Primary email:|Email:|reviewer/i.test(n))throw new Error("Reviewer 页面异常");return{reviewPastYear:b(n.match(
-/Number of review received in the past year:\s*(\d+)/i)?.[1]),scopusId:L(t),reviewerId:D(t)}}function q(e,t=new Date){const n=_(T(N(e)),["Manuscript ID","Status","Added on"]);if(!n.headers.length)throw new Error("Reviewer 历史页面异常");const s=n.headers.findIndex(
-e=>/^Status$/i.test(e)),r=n.headers.findIndex(e=>/^Added on$/i.test(e));return function(e,t=new Date){const n=e=>/^(?:Accepted|Review received|Report received)\b/i.test(S(e)),s=e.filter(e=>S(e.status)),r=s.filter(e=>n(e.status)),i=s.filter(e=>A(e.addedOn,t)||n(e.status)&&A(
-E(e.status),t));return{invitationCount:s.length,acceptedCount:r.length,declinedCount:s.filter(e=>/^Declined\b/i.test(S(e.status))).length,invitationPastYearCount:i.length,acceptedPastYearCount:i.filter(e=>n(e.status)).length}}(n.rows.map(e=>({status:e[s]||"",addedOn:e[r]||
-""})),t)}function U(t){const n=N(t),s=Y(n);if(!/Summary of current results batch:|Search:/i.test(s))throw new Error("MailsDB 页面异常");const r=e("article",n)[0],i=Y(r?{body:r}:n),a=s.match(/Summary of current results batch:\s*(\d+)/i),o=[];for(const t of e("table tr",
-n))for(const n of e("td",t)){const e=G(n).match(/^(\d{4}-\d{2}-\d{2})(?:\s+\d{2}:\d{2}:\d{2})?$/);e&&o.push(e[1])}const c=Array.from(i.matchAll(/Submitted\s+(\d+)\s+papers?/gi),e=>Number(e[1])),l=Array.from(i.matchAll(/\b\d+\s+published,\s*(\d+)\s+rejected\b/gi),e=>Number(e[
-1])),u=Array.from(i.matchAll(/Invited\s+(\d+)\s+times to review\.\s*(\d+)\s+reviews?/gi)),d=e("article .label",n).get().find(e=>/^Editor$/i.test(G(e)));let m=d?.nextElementSibling||null;for(;m&&"DIV"!==m.tagName;)m=m.nextElementSibling;const p=m?e("li",m).get().map(
-G).filter(Boolean):[],g=v((m?p.length?p:[Y({body:m})]:[i.match(/(?:^|\n)[ \t]*Editor[ \t]*\n+([\s\S]*)$/i)?.[1]||""]).flatMap(V));return{recentMailCount:b(a?.[1]),latestMail:o[0]||null,authorSubmissions:c.reduce((e,t)=>e+t,0),authorRejected:l.reduce((e,t)=>e+t,0),
-reviewInvitations:u.reduce((e,t)=>e+Number(t[1]||0),0),reviewReports:u.reduce((e,t)=>e+Number(t[2]||0),0),roles:g,roleHistory:g.length>0}}function z(e,t=null){let n;try{n="string"==typeof e?JSON.parse(e):e}catch(e){throw new Error("Scopus API 未返回 JSON。")}if(!n||
-"object"!=typeof n||!n.authorId)throw new Error("Scopus API 数据不完整。");if(t&&String(n.authorId)!==String(t)&&!n.matchSource)throw new Error("Scopus Author ID 不匹配。");const s=Array.isArray(n.publishedSubjectAreas)?n.publishedSubjectAreas.map(e=>{const t=e.count??
-e.documentCount,n=null==t||""===t?NaN:Number(t);return{code:e.code||"",name:S(e.name||l[e.code]||""),count:Number.isFinite(n)?n:null}}).filter(e=>e.name):[],r="number"==typeof n.hindex||"string"==typeof n.hindex&&""!==n.hindex.trim()?Number(n.hindex):NaN,i=
-Number.isSafeInteger(r)&&r>=0?r:null,a=v([...x(n.emailAddress),...x(n.email),...Array.isArray(n.emailAddresses)?n.emailAddresses.flatMap(x):[]]);return{authorId:String(n.authorId),hIndex:i,documentCount:b(n.documentCount,null),citationCount:b(n.citationCount,null),
-firstPubYear:y(n.firstPubYear),latestPubYear:y(n.latestPubYear),institution:S(n.institution||""),country:S(n.country||""),matchSource:n.matchSource||"",subjects:s,preferredName:j("string"==typeof n.preferredName?n.preferredName:n.preferredName?.full||""),emails:
-a}}function K(e){return Boolean(e&&e.ok&&e.data)}function W(e,t,n){if(!K(n))return{needsReview:!1,warning:""};const s=n.data;if("email"===s.matchSource||"orcid"===s.matchSource)return{needsReview:!1,warning:"",emailMatched:!0,nameMatched:!0,scopusEmails:s.emails||[],
-scopusName:s.preferredName||""};const r=v(Array.isArray(s.emails)?s.emails.flatMap(x):[]),i=j(s.preferredName||""),a=v((Array.isArray(t)?t:[t]).map(j)),o=r.some(t=>I(e,t)),c=Boolean(i)&&a.some(e=>k(e,i));return o||c?{needsReview:!1,warning:"",emailMatched:o,nameMatched:c,
-scopusEmails:r,scopusName:i}:{needsReview:!0,warning:"Scopus 身份待核",emailMatched:o,nameMatched:c,scopusEmails:r,scopusName:i}}function Z(...e){return Math.max(0,...e.map(e=>b(e)))}function J(e={}){return{queryMode:"scopus"===e.queryMode||"full"===e.queryMode?e.queryMode:
-"",minimumHIndex:w(e.minimumHIndex,0,500,p.minimumHIndex),subjectName:S(e.subjectName)||p.subjectName,maximumSubjectRank:w(e.maximumSubjectRank,1,50,p.maximumSubjectRank),minimumSubjectPercentage:w(e.minimumSubjectPercentage,0,100,p.minimumSubjectPercentage),
-maximumRejectionRate:w(e.maximumRejectionRate,0,100,p.maximumRejectionRate),minimumRejectionRateSubmissions:w(e.minimumRejectionRateSubmissions,1,500,p.minimumRejectionRateSubmissions),minimumSubmissionsPastThreeYears:w(e.minimumSubmissionsPastThreeYears??
-e.minimumSubmissionsPastYear,1,500,p.minimumSubmissionsPastThreeYears),submissionScore:w(e.submissionScore,0,10,p.submissionScore),minimumReviewsPastYear:w(e.minimumReviewsPastYear,1,500,p.minimumReviewsPastYear),minimumReviewAcceptRate:w(e.minimumReviewAcceptRate,0,100,
-p.minimumReviewAcceptRate),reviewScore:w(e.reviewScore,0,10,p.reviewScore),geRoleScore:w(e.geRoleScore,0,10,p.geRoleScore),geInterestScore:w(e.geInterestScore,0,10,p.geInterestScore),inactivePubYears:w(e.inactivePubYears,1,30,p.inactivePubYears),inactivePubPenalty:w(
-e.inactivePubPenalty,0,10,p.inactivePubPenalty),inactiveInviteLimit:w(e.inactiveInviteLimit,1,1e3,p.inactiveInviteLimit),inactiveInvitePenalty:w(e.inactiveInvitePenalty,0,10,p.inactiveInvitePenalty),mailLookbackDays:w(e.mailLookbackDays,1,3650,p.mailLookbackDays),
-minimumRecentMails:w(e.minimumRecentMails,1,500,p.minimumRecentMails),recentMailScore:w(e.recentMailScore,0,10,p.recentMailScore)}}function Q(e){return e>=4?"score-high":3===e?"score-3":2===e?"score-2":1===e?"score-1":e<0?"score-neg":"score-zero"}function X(e,t){
-return"function"==typeof skScopusSubjectShare?skScopusSubjectShare(e,t):e>0&&t>0?Math.min(100,100*e/t):null}function ee(e={},t={},n="full"){const s=J(t),r=K(e.info)?e.info.data:{},i=K(e.ge)?e.ge.data:{},a=K(e.reviewer)?e.reviewer.data:{},o=K(e.reviewerHistory)?
-e.reviewerHistory.data:{},c=K(e.mail)?e.mail.data:{},l=K(e.scopus)?e.scopus.data:{};let u="unknown";"scopus"!==n&&(e.ge?.pending?u="pending":K(e.ge)&&(u=["yes","no","not-applicable"].includes(i.proceedStatus)?i.proceedStatus:i.hasProceed?"yes":"no"));const d=K(e.mail),m=K(
-e.reviewerHistory),p=Z(r.submitted,c.authorSubmissions),g=Array.isArray(r.submittedByYear)&&3===r.submittedByYear.length?r.submittedByYear:null,f=null===g?null:g.reduce((e,t)=>e+t.count,0),h=null===f?null:b(r.rejectedPastThreeYears,0),w=h,x=null!==f&&f>0?h/f:null,I=Z(
-r.reviewed,c.reviewReports,o.acceptedCount),P=!e.reviewerHistory?.pending&&"未找到 Reviewer ID"===e.reviewerHistory?.error,k=m?b(o.acceptedPastYearCount):Z(a.reviewPastYear,o.acceptedPastYearCount),j=m?b(o.invitationPastYearCount):P?k:null,$=j>0?k/j:null;let M=null,C=null;
-if(K(e.scopus)&&Array.isArray(l.subjects)&&l.subjects.length){const e=l.subjects.findIndex(e=>S(e?.name).toLowerCase()===s.subjectName.toLowerCase());M=e<0?1/0:e+1,e>=0&&(C=X(l.subjects[e].count,l.documentCount))}const E=s.minimumSubjectPercentage>0,A=E&&null!==C&&C<
-s.minimumSubjectPercentage,N=E&&null===C&&Number.isFinite(M),Y=A?"学科比例低":N?"缺学科比例":"",G=v([...r.roles||[],...i.roles||[],...c.roles||[]]),T=Boolean(r.roleHistory||i.roleHistory||c.roleHistory),_=b(i.acceptedCount),L=b(i.interestedCount),D=b(i.attemptCount),V=b(
-c.recentMailCount),B=y(l.firstPubYear),F=y(l.latestPubYear),H=(new Date).getFullYear();let O=0;const q=[],U=[];"scopus"!==n&&(s.submissionScore>0&&null!==f&&f>=s.minimumSubmissionsPastThreeYears&&(O+=s.submissionScore,q.push(`近3年投稿合计 ${f} 篇 +${s.submissionScore}`)),
-s.reviewScore>0&&k>=s.minimumReviewsPastYear&&j>0&&100*k>=j*s.minimumReviewAcceptRate&&(O+=s.reviewScore,q.push(`近1年审稿 ${k}/${j} (${Math.round(100*$)}%) +${s.reviewScore}`)),s.geRoleScore>0&&(T||_>0)&&(O+=s.geRoleScore,q.push(`${_>0?"GE Accepted":
-"有 MDPI 任职"} +${s.geRoleScore}`)),s.geInterestScore>0&&L>0&&(O+=s.geInterestScore,q.push(`GE Interested +${s.geInterestScore}`)),s.recentMailScore>0&&V>=s.minimumRecentMails&&(O+=s.recentMailScore,q.push(`近${s.mailLookbackDays}天来信 ${V} 封 +${s.recentMailScore}`)),
-s.inactivePubPenalty>0&&K(e.scopus)&&null!==F&&H-F>=s.inactivePubYears&&(O-=s.inactivePubPenalty,q.push(`近${s.inactivePubYears}年无发文 (${F}) -${s.inactivePubPenalty}`)),D>=s.inactiveInviteLimit&&!_&&!L&&(s.inactiveInvitePenalty>0?(O-=s.inactiveInvitePenalty,q.push(
-`GE 邀 ${D} 次无接受/意向 -${s.inactiveInvitePenalty}`)):U.push(`GE 邀 ${D} 次未接受`)));const z=v([...r.ethicsCards||[],...i.ethicsCards||[]]),W=l.institution||R(i.affiliation||r.affiliation)||S(i.affiliation||r.affiliation||""),ee=l.country||"",te=Q(O),ne=c.latestMail?
-String(c.latestMail).trim().split(/\s+/)[0]:null,se={submissions:p,rejectedSubmissions:w,rejectedPastThreeYears:h,rejectionRate:x,submissionsByYear:g,submissionsPastThreeYears:f,reviews:I,reviewInvitations:m||d||P?Z(o.invitationCount,c.reviewInvitations,I):null,
-reviewPastYear:k,reviewPastYearInvitations:j,reviewPastYearRate:$,recentMails:V,latestMail:ne,attempts:D,accepted:_,interested:L,declined:b(i.declinedCount),roles:G,ethicsCards:z,institution:W,country:ee,firstPubYear:B,latestPubYear:F,score:"scopus"===n?null:O,scoreCode:te,
-scoreReasons:q,notes:U,hIndex:Number.isFinite(l.hIndex)?l.hIndex:null,subjectName:s.subjectName,subjectRank:M,subjectPercentage:C,subjectPercentageUnknown:N,subjectPercentageReason:Y,subjects:Array.isArray(l.subjects)?l.subjects.map(e=>e.name):[],subjectDetails:
-Array.isArray(l.subjects)?l.subjects:[],scopusDocumentCount:l.documentCount,scopusMatchSource:l.matchSource||"",geProceed:"yes"===u||"no"!==u&&null,geProceedStatus:u,hardGateFailures:{proceed:"no"===u,ethicsCard:z.length>0,hIndex:Number.isFinite(l.hIndex)&&l.hIndex<
-s.minimumHIndex,subject:null!==M&&M>s.maximumSubjectRank,subjectPercentage:A,rejectionRate:null!==f&&f>=s.minimumRejectionRateSubmissions&&100*h>f*s.maximumRejectionRate}};return{config:s,metrics:se,info:r,ge:i,mail:c}}function te(e,t={}){const n=e.sources||{},{metrics:s}=
-ee(n,t),r=[],i=[];K(n.ge)?s.hardGateFailures.proceed&&r.push("无 Proceed"):i.push("GE 查询失败"),K(n.info)||i.push("Info 查询失败"),s.hardGateFailures.ethicsCard&&r.push(`Ethics ${s.ethicsCards.join("/")} Card`),K(n.scopus)?(null===s.hIndex?i.push("缺 h-index"):
-s.hardGateFailures.hIndex&&r.push("h-index 低"),s.subjects.length?s.hardGateFailures.subject&&r.push("学科不符"):i.push("缺 Scopus 学科"),s.subjectPercentageReason&&(s.hardGateFailures.subjectPercentage?r:i).push(s.subjectPercentageReason)):i.push("找不到 Scopus 主页"===
-n.scopus?.error?"找不到 Scopus 主页":"Scopus 查询失败"),s.hardGateFailures.rejectionRate&&r.push("近3年拒稿率高");const a=r.length?"unsuitable":i.length?"review":"eligible",o=r.length?r:i;return{code:a,...f[a],hardGateFailed:r.length>0,score:s.score,scoreCode:s.scoreCode,
-scoreLabel:`${s.score} 分`,gateReasons:o,scoreReasons:s.scoreReasons,reasons:[...o,...s.scoreReasons,...s.notes],metrics:s}}function ne(e,t=p,n=null){const{metrics:s}=ee({info:n,scopus:e},t,"scopus");if(!K(e)){const t="找不到 Scopus 主页"===e?.error?"找不到 Scopus 主页":
-"Scopus 查询失败";return{code:"review",...f.review,reasons:[t],metrics:s}}const r=[];return s.hardGateFailures.ethicsCard&&r.push(`Ethics ${s.ethicsCards.join("/")} Card`),null===s.hIndex?r.push("缺 h-index"):s.hardGateFailures.hIndex&&r.push("h-index 低"),s.subjects.length?
-s.hardGateFailures.subject&&r.push("学科不符"):r.push("缺 Scopus 学科"),s.subjectPercentageReason&&r.push(s.subjectPercentageReason),s.hardGateFailures.ethicsCard||s.hardGateFailures.hIndex||s.hardGateFailures.subject||s.hardGateFailures.subjectPercentage?{code:"unsuitable",
-...f.unsuitable,hardGateFailed:!0,reasons:r,metrics:s}:r.length?{code:"review",...f.review,reasons:r,metrics:s}:{code:"scopus",...f.scopus,reasons:[],metrics:s}}function se(e){return`${e.getFullYear()}-${String(e.getMonth()+1).padStart(2,"0")}-${String(e.getDate()).padStart(
-2,"0")}`}function re(e,t,n=null,s=null){const r=encodeURIComponent(e),o=r.replace(/%40/gi,"@"),c=new Date,l=new Date(c.getTime());l.setDate(l.getDate()-t.mailLookbackDays);const u=encodeURIComponent("a5ce29b8b4917729fc1dc44abf2fc686");let d=a;try{const e="undefined"!=
-typeof GM_config&&"function"==typeof GM_config.get?GM_config.get(i):"function"==typeof GM_getValue?GM_getValue(i,a):"";d=String(e||a).trim()||a}catch(e){}return{info:`https://susy.mdpi.com/user/info?emails=${r}`,ge:
-`https://susy.mdpi.com/user/guest_editor/check?email=${r}&special_issue_id=${encodeURIComponent(d)}`,reviewer:`https://susy.mdpi.com/user/reviewer/checking/${u}?email=${r}`,reviewerHistory:s?`https://susy.mdpi.com/list/reviewer/invitations-history/${encodeURIComponent(s)}`:
-null,mail:`https://mailsdb.i.mdpi.com/reversion/search/emails?since_time=${t.mailLookbackDays}&start=${se(l)}&end=${se(c)}&fm=true&cc=false&to=false&m_type=&sort=desc&page=1&link=false&bcc=false&search_content=${r}`,infoLink:
-`https://mailsdb.i.mdpi.com/reversion/search/emails?fm=true&cc=true&to=true&m_type=&sort=desc&link=true&bcc=true&search_content=${o}`,scopus:n?`https://www.scopus.com/api/authors/${encodeURIComponent(n)}`:null,scopusProfile:n?
-`https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(n)}`:null}}async function ie(e,t=e=>e(),n="",s=0){for(let r=0;r<6;r+=1){r>0&&await new Promise(e=>setTimeout(e,1500));const i=await t(async()=>{if(n&&"function"==typeof GM_getValue&&"function"==
-typeof GM_setValue)try{const e=`skSusyCooldown_${n}`,t=Date.now(),r=Number(GM_getValue(e,0))||0,i=r>t&&r-t<3e5?r:t;GM_setValue(e,i+s),i>t&&await new Promise(e=>setTimeout(e,i-t))}catch(e){}const t=new AbortController,r=setTimeout(()=>t.abort(),45e3);try{const n=await fetch(
-e,{method:"GET",credentials:"include",cache:"no-store",headers:{Accept:"text/html,application/xhtml+xml"},signal:t.signal});if(!n.ok)throw new Error(`HTTP ${n.status}`);if(/\/login|\/signin/i.test(n.url))throw new Error("登录状态已失效");return{text:await n.text(),status:
-n.status,finalUrl:n.url}}catch(e){if("AbortError"===e?.name)throw new Error("查询超时");throw e}finally{clearTimeout(r)}});if(i.text.trim()&&!/Operation too frequently/i.test(i.text))return i}throw new Error("请求过于频繁，请稍后重试")}function ae(){
-return globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`}function oe(){if(!h.channelId){h.channelId=ae(),h.requestKey=`${n}${h.channelId}_requests`,h.readyKey=`${n}${h.channelId}_ready`;try{
-"function"==typeof GM_deleteValue&&GM_deleteValue(h.requestKey)}catch(e){}try{"function"==typeof GM_deleteValue&&GM_deleteValue(h.readyKey)}catch(e){}"undefined"==typeof window||"function"!=typeof window.addEventListener||h.cleanupRegistered||(h.cleanupRegistered=!0,
-window.addEventListener("pagehide",()=>{le(new Error("Scholar screening 页面已关闭")),ue()},{once:!0}))}}function ce(){if("function"!=typeof GM_setValue)throw new Error("Tampermonkey 共享存储权限不可用");GM_setValue(h.requestKey,Array.from(h.requests.values()))}function le(
-e){for(const t of Array.from(h.pending.values()))t(e)}function ue(){if(h.pending.size)return!1;const e=h.workerHandle,t=h.requestKey,n=h.readyKey;h.workerHandle=null,h.readyPromise=null,h.requests.clear(),h.channelId="",h.requestKey="",h.readyKey="";try{t&&"function"==
-typeof GM_deleteValue&&GM_deleteValue(t)}catch(e){}try{n&&"function"==typeof GM_deleteValue&&GM_deleteValue(n)}catch(e){}try{e&&!e.closed&&"function"==typeof e.close&&e.close()}catch(e){}return!0}function de(){const e=new URLSearchParams(location.search);if("worker"===e.get(
-s)&&e.get(r))return{isWorker:!0,channelId:e.get(r)};const t=new URLSearchParams(String(location.hash||"").replace(/^#/,""));return"worker"===t.get(s)&&t.get(r)?{isWorker:!0,channelId:t.get(r)}:{isWorker:!1,channelId:""}}function me(){if(h.readyPromise)return h.readyPromise;
-if("function"!=typeof GM_openInTab||"function"!=typeof GM_addValueChangeListener||"function"!=typeof GM_removeValueChangeListener||"function"!=typeof GM_setValue)return Promise.reject(new Error("Tampermonkey 后台标签页桥接权限不可用"));oe();let e=null;const t=new Promise((t,
-n)=>{let i=null,a=null,o=!1;function c(e,t){if(!o){if(o=!0,a&&clearTimeout(a),null!==i)try{GM_removeValueChangeListener(i)}catch(e){}e(t)}}function l(t){if(e&&h.workerHandle===e){h.workerHandle=null;try{e.closed||"function"!=typeof e.close||e.close()}catch(e){}}c(n,t)}try{i=
-GM_addValueChangeListener(h.readyKey,(e,n,s)=>{let r=s;if("string"==typeof s)try{r=JSON.parse(s)}catch(e){return}r&&r.channelId===h.channelId&&(!1!==r.ok?c(t,r):l(new Error(r.error||"Scopus Worker 启动失败")))});const o=new URLSearchParams;o.set(s,"worker"),o.set(r,
-h.channelId);const u=`https://www.scopus.com/pages/home?${o.toString()}#${o.toString()}`;e=GM_openInTab(u,{active:!1,setParent:!0}),h.workerHandle=e,e&&"object"==typeof e&&(e.onclose=()=>{if(h.workerHandle!==e)return;h.workerHandle=null,h.readyPromise=null;try{"function"==
-typeof GM_deleteValue&&GM_deleteValue(h.readyKey)}catch(e){}const t=new Error("Scopus Worker 已关闭");c(n,t),le(t)}),a=setTimeout(()=>l(new Error("Scopus Worker 启动超时")),3e4)}catch(e){l(e)}});return h.readyPromise=t,t.catch(()=>{h.readyPromise===t&&(h.readyPromise=
-null)}),t}function pe(e,t=45e3){const s="object"==typeof e&&null!==e?{email:S(e.email||"").toLowerCase(),orcid:S(e.orcid||""),names:v((Array.isArray(e.names)?e.names:[e.name]).map(S)),affiliation:S(e.affiliation||""),susyScopusId:/^\d+$/.test(String(e.susyScopusId||""))?
-String(e.susyScopusId):"",skipNameFallback:Boolean(e.skipNameFallback)}:{email:"",orcid:"",names:[],affiliation:"",susyScopusId:/^\d+$/.test(String(e||""))?String(e):""};return s.email||s.orcid||s.names.length||s.susyScopusId?(oe(),new Promise((e,r)=>{if("function"!=
-typeof GM_addValueChangeListener||"function"!=typeof GM_removeValueChangeListener||"function"!=typeof GM_setValue)return void r(new Error("Tampermonkey 后台标签页桥接权限不可用"));const i=ae(),a=`${n}${h.channelId}_response_${i}`;let o=null,c=null,l=!1,u=!1;function d(e,t){
-l||(l=!0,function(){if(c&&clearTimeout(c),null!==o)try{GM_removeValueChangeListener(o)}catch(e){}try{"function"==typeof GM_deleteValue&&GM_deleteValue(a)}catch(e){}if(h.pending.delete(i),u&&h.requests.delete(i))try{ce()}catch(e){}}(),e(t))}try{try{"function"==
-typeof GM_deleteValue&&GM_deleteValue(a)}catch(e){}o=GM_addValueChangeListener(a,(t,n,s)=>{let a=s;if("string"==typeof s)try{a=JSON.parse(s)}catch(e){return}a&&a.requestId===i&&(a.ok&&"string"==typeof a.payload?d(e,{text:a.payload,status:200,finalUrl:
-`https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(a.authorId||"")}`,method:"same-origin-persistent-worker"}):d(r,new Error(a.error||"Scopus Worker 未返回数据")))}),h.pending.set(i,e=>d(r,e)),c=setTimeout(()=>d(r,new Error("Scopus Worker 查询超时")),t),
-me().then(()=>{if(!l){h.requests.set(i,{requestId:i,query:s,authorId:s.susyScopusId,responseKey:a,expiresAt:Date.now()+t}),u=!0;try{ce()}catch(e){d(r,e)}}}).catch(e=>d(r,e))}catch(e){d(r,e)}})):Promise.reject(new Error("找不到 Scopus 主页"))}async function ge(e){if(
-"object"==typeof e&&null!==e)return pe(e);const t=String(e||"").match(/\/api\/authors\/(\d+)/i)?.[1];if(!t)throw new Error("找不到 Scopus 主页");return pe(t)}function fe(e){return S(e?.message||e||"未知错误").slice(0,220)}async function he(e,t){try{const n=await e;return{ok:
-!0,data:t(n.text),status:n.status,finalUrl:n.finalUrl}}catch(e){return{ok:!1,data:null,error:fe(e)}}}function be(e,n){try{return"function"==typeof GM_getValue?GM_getValue(`${t}${e}`,n):n}catch(e){return n}}function ye(e,t="",n=""){const s=document.createElement(e);return t&&
-(s.className=t),""!==n&&(s.textContent=n),s}function we(e,t){for(const n of t.filter(Boolean))e.appendChild(ye("div","ges-line",n))}function ve(e,t,n="",s=""){const r=ye("a",n,e);return r.href=t,r.target="_blank",r.rel="noopener noreferrer",s&&(r.title=s),r}function Se(e,t){
-const n="scopus"===t.mode,s=t.progress||{},r=t.pending||n||"eligible"!==t.decision.code?"":` ${t.decision.scoreCode||""}`;e.className=t.pending?"ges-row pending":n?"ges-row":`ges-row ${t.decision.code}${r}`,t.scopusIdentity?.needsReview&&e.classList.add(
-"ges-identity-review"),e.replaceChildren();const i=t.decision.metrics,a=ye("td");!t.pending&&n||a.appendChild(ye("span",`ges-badge ${t.decision.code}`,t.decision.label));const o=ye("td");if(n)o.textContent="—";else{const e=Boolean(s.activity||s.history||s.scopus),n=
-t.decision.score??i.score??0,r=t.decision.scoreCode||i.scoreCode||"score-zero";o.appendChild(ye("span",`ges-badge ${r}`,`${n} 分${e?"…":""}`))}const c=ye("td"),l=j(t.name)||(t.pending?"":"[Unknown]");l&&(c.appendChild(t.urls?.infoLink?ve(l,t.urls.infoLink,"ges-name-link"):
-ye("strong","",l)),c.appendChild(ye("br")));const m=ye("span","ges-email",t.email),p=ye("span","ges-copy-tip");if(m.title="点击复制",m.addEventListener("click",()=>{const e=globalThis.navigator?.clipboard,n=(e,t)=>{p.textContent=e,p.style.color=t,setTimeout(()=>{
-p.textContent=""},1500)};if(e&&"function"==typeof e.writeText)try{Promise.resolve(e.writeText(t.email)).then(()=>n("✓","#1e8e3e")).catch(()=>n("复制失败","#d93025"))}catch(e){n("复制失败","#d93025")}else n("复制失败","#d93025")}),c.append(m,p),i.institution||i.country){
-const e=ye("div","ges-affil");if(i.institution){const t=ye("span","",i.institution),n="function"==typeof skGetUniv?skGetUniv(i.institution):null;n?.color&&(t.style.backgroundColor=n.color,"#111111"===n.color&&(t.style.color="#fff")),e.appendChild(t)}if(i.country){
-i.institution&&e.append(" · ");const t="undefined"!=typeof SK_COUNTRY_ZONES&&SK_COUNTRY_ZONES?.get?SK_COUNTRY_ZONES.get(i.country):null;e.appendChild(ye("span",t?`ges-country z${t}`:"",i.country))}c.appendChild(e)}const g=ye("td"),f=i.geProceedStatus||(null===i.geProceed?
-"unknown":i.geProceed?"yes":"no"),h=`Proceed: ${d[f]||"?"}`,b=i.firstPubYear&&i.latestPubYear&&i.firstPubYear!==i.latestPubYear?`${i.firstPubYear}-${i.latestPubYear}`:i.latestPubYear||i.firstPubYear||"",y=b?` · ${b}`:"",w="h-index: "+(null===i.hIndex?s.scopus?"…":"?":
-`${i.hIndex}${y}${s.scopus?"…":""}`),v=i.subjectRank===1/0?"∞":i.subjectRank,S=null==i.subjectPercentage?"":`,${i.subjectPercentage.toFixed(0)}%`,x=`${i.subjectName}: #${null===v?s.scopus?"…":"?":`${v}${s.scopus?"…":""}`}${S}`,I=[[w,i.hardGateFailures?.hIndex,null===
-i.hIndex,t.urls?.scopusProfile||"",u[i.scopusMatchSource]||""],[x,i.hardGateFailures?.subject||i.hardGateFailures?.subjectPercentage,null===i.subjectRank||i.subjectPercentageUnknown,"",""]];n||I.unshift([h,i.hardGateFailures?.proceed,"unknown"===f,"",""]);for(const[e,t,n,s,
-r]of I){const i=ye("div","ges-line"+(t?" ges-fail":n?" ges-unknown":""));s?i.appendChild(ve(e,s,"ges-gate-link",r)):i.textContent=e,g.appendChild(i)}const P=ye("td","ges-subjects");i.subjects.length?(i.subjectDetails?.length?i.subjectDetails:i.subjects.map(e=>({name:
-e}))).slice(0,5).forEach((e,t)=>{const n=X(e.count,i.scopusDocumentCount),s=e.count>0?` (${e.count}${null===n?"":`, ${n.toFixed(0)}%`})`:"",r=ye("div","ges-line",`#${t+1} ${e.name}${s}`);t+1===i.subjectRank&&(r.style.fontWeight="bold"),P.appendChild(r)}):P.textContent=
-s.scopus?"…":"—";const k=ye("td");if("scopus"===t.mode)k.textContent="—";else{const e=Boolean(s.activity),t=e?"…":"",n=null===i.submissionsPastThreeYears?e?"…":"?":`${i.submissionsPastThreeYears>0?Math.round(100*i.rejectionRate):
-0}% (${i.rejectedPastThreeYears}/${i.submissionsPastThreeYears})${t}`,r=null===i.reviewPastYearInvitations?e?"…":`? (${i.reviewPastYear}/?)`:`${i.reviewPastYearInvitations>0?Math.round(100*i.reviewPastYearRate):0}% (${i.reviewPastYear}/${i.reviewPastYearInvitations})${t}`,
-a=ye("span","ges-submissions",`近3年投稿 ${i.submissionsByYear?i.submissionsByYear.map(e=>e.count).join(" | ")+t:e?"… | … | …":"? | ? | ?"}`);a.title=i.submissionsByYear?["从左到右: 最近到最远",...i.submissionsByYear.map(e=>`${e.year}年: ${e.count}篇`),
-`近3年合计: ${i.submissionsPastThreeYears}篇`].join("\n"):e?"逐年投稿数据查询中（从左到右: 最近到最远）":"缺少逐年投稿数据（从左到右: 最近到最远）";const o=ye("div","ges-line"+(i.hardGateFailures?.rejectionRate?" ges-fail":""));o.append(a,` · 拒稿率: ${n}`),k.appendChild(o),
-we(k,[`近1年审稿同意率: ${r}`,`来信 ${i.recentMails}${t}${i.latestMail?` · ${i.latestMail}`:""}`])}const R=ye("td");if("scopus"===t.mode)R.textContent="—";else{const e=Boolean(s.history),t=e?"…":"";we(R,[`GE Invited ${i.attempts}${t} 次`,
-`accepted ${i.accepted}${t} · interested ${i.interested}${t} · declined ${i.declined}${t}`,i.roles.length?`任职：${i.roles.join(" / ")}${t}`:e?"任职：…":"任职：无"])}const $=ye("td");if(t.scopusIdentity?.warning&&$.appendChild(ye("div","ges-line ges-identity-warning",
-t.scopusIdentity.warning)),t.pending||!n){for(const e of t.decision.gateReasons||[])$.appendChild(ye("div","ges-line "+(t.decision.hardGateFailed?"ges-reason-fail":"ges-reason-review"),e));for(const e of t.decision.scoreReasons||[])$.appendChild(ye("div","ges-line "+(
-/-\d+$/.test(e)?"ges-reason-minus":"ges-reason-plus"),e));we($,i.notes||(t.decision.gateReasons||t.decision.scoreReasons?[]:t.decision.reasons))}else if(i.ethicsCards?.length&&$.appendChild(ye("div","ges-line ges-reason-fail",`Ethics ${i.ethicsCards.join("/")} Card`)),
-i.subjectPercentageReason){const e=i.hardGateFailures?.subjectPercentage?"ges-reason-fail":"ges-reason-review";$.appendChild(ye("div",`ges-line ${e}`,i.subjectPercentageReason))}e.append(a,o,c,g,P,k,R,$)}function xe(e=1/0,t=1/0,n=1e3){if(e===1/0&&t===1/
-0)return e=>Promise.resolve().then(e);const s=Math.max(1,Math.floor(b(e,1))),r=t===1/0?1/0:Math.max(1,Math.floor(b(t,1))),i=Math.max(1,Math.floor(b(n,1e3))),a=[],o=[];let c=0,l=null;function u(){null!==l&&(clearTimeout(l),l=null);const e=Date.now();for(;o.length&&o[0]<=e-i;
-)o.shift();for(;a.length&&c<s&&o.length<r;){const e=a.shift();o.push(Date.now()),c+=1,Promise.resolve().then(e.task).then(e.resolve,e.reject).finally(()=>{c-=1,u()})}a.length&&c<s&&o.length>=r&&(l=setTimeout(u,Math.max(1,o[0]+i-Date.now())))}return e=>new Promise((t,n)=>{
-a.push({task:e,resolve:t,reject:n}),u()})}function Ie(n){if(e("#ges-panel").length)return;e("#ges-style").length||e('<style id="ges-style">').text("#ges-panel{margin-top:1.25rem;color:inherit}#ges-panel *{box-sizing:border-box}#ges-panel>legend{position:relative}\
-#ges-wide{position:absolute;top:50%;right:.25rem;transform:translateY(-50%);padding:.125rem .25rem;border:0;border-radius:4px;background:none;color:inherit;opacity:.72;cursor:pointer}#ges-wide:hover{opacity:1;background:rgba(0,0,0,.08)}#ges-wide svg{display:block;\
-width:1.375rem;height:1.375rem}#ges-panel.is-wide #ges-wide path{transform:scaleX(-1);transform-box:fill-box;transform-origin:center}#container:has(#ges-panel.is-wide){max-width:none}.ges-field label{display:block;font-weight:650;margin-bottom:.32rem}\
-.ges-field input,.ges-field textarea,#ges-mode{width:100%;border:1px solid #aeb7c2;border-radius:5px;padding:.5rem .6rem;background:#fff;color:#17212b}.ges-field textarea{min-height:5.5rem;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;\
-line-height:1.4}.ges-params{margin-top:.6rem}.ges-params summary{cursor:pointer;font-weight:650;user-select:none}.ges-param-section{margin-top:.5rem;padding:.55rem .7rem;border:1px solid #d8e0e8;border-radius:6px;background:#f8fafc}.ges-param-head{display:flex;\
-align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap;margin-bottom:.42rem}.ges-param-title{font-weight:700;font-size:.83rem;color:#1e293b}.ges-param-sub{font-weight:400;font-size:.76rem;color:#64748b;margin-left:.35rem}.ges-gate-bar{display:flex;\
-flex-wrap:wrap;align-items:center;gap:.42rem 1rem}.ges-gate-item{display:inline-flex;align-items:center;gap:.28rem;font-size:.81rem;color:#1e293b;white-space:nowrap}.ges-gate-item label{display:inline !important;margin:0 !important;font-weight:600;font-size:.81rem;\
-line-height:1.25;color:#1e293b}.ges-rule-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(24.5rem,1fr));gap:.34rem .6rem}.ges-rule-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.26rem .5rem;border:1px solid #e2e8f0;\
-border-radius:5px;background:#fff;font-size:.81rem;line-height:1.28}.ges-rule-label{color:#1e293b;min-width:0}.ges-rule-note{color:#64748b;font-size:.75rem;margin-left:.22rem}.ges-rule-ctrl{display:inline-flex;align-items:center;gap:.32rem;white-space:nowrap;flex-shrink:0;\
-margin-left:auto;color:#334155;font-size:.79rem}#ges-panel input.ges-num{display:inline-block !important;width:3.05rem !important;min-width:0 !important;height:1.5rem !important;min-height:0 !important;margin:0 !important;padding:.08rem .24rem !important;\
-border:1px solid #aeb7c2 !important;border-radius:4px !important;background:#fff !important;color:#17212b !important;font-size:.8rem !important;font-weight:650 !important;line-height:1.2 !important;text-align:center !important;vertical-align:middle !important;\
-box-shadow:none !important}#ges-panel input.ges-num.is-wide{width:3.55rem !important}#ges-panel input.ges-num.is-pts{width:2.55rem !important;font-weight:750 !important}#ges-panel input.ges-num.is-text{width:8.6rem !important;text-align:left !important;\
-padding:0 .38rem !important}.ges-rule-pts{display:inline-flex;align-items:center;gap:.18rem;font-weight:750;white-space:nowrap;padding-left:.36rem;border-left:1px solid #e2e8f0}.ges-rule-row.no-cond .ges-rule-pts{padding-left:0;border-left:0}\
-.ges-rule-pts.is-plus{color:#087f5b}.ges-rule-pts.is-minus{color:#b42318}.ges-btn-sm{padding:.18rem .52rem !important;font-size:.76rem;line-height:1.25}.ges-actions{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;margin-top:1rem}#ges-mode{width:9.5rem !important;\
-min-width:9.5rem;height:2rem !important;padding:.25rem .6rem !important;line-height:1.25rem !important}.ges-btn{appearance:none;border:1px solid #8c98a5;border-radius:5px;padding:.52rem .85rem;background:#fff;color:#23303d;cursor:pointer;font-weight:650}\
-.ges-btn:hover{background:#f0f4f7}.ges-btn.primary{background:#087f5b;border-color:#087f5b;color:#fff}.ges-btn.primary:hover{background:#066b4c}.ges-btn.danger{border-color:#c43d4b;color:#a51f2e}.ges-btn:disabled{opacity:.48;cursor:not-allowed}\
-.ges-status{min-height:1.35rem;color:#495663;font-size:.86rem;margin-left:.25rem}.ges-progress{width:100%;height:.45rem;border-radius:999px;background:#e5e9ee;overflow:hidden;margin-top:.7rem}.ges-progress>span{display:block;height:100%;width:0;background:#087f5b;\
-transition:width .2s ease}.ges-summary{display:flex;align-items:center;gap:.42rem;flex-wrap:wrap;margin:.85rem 0 .6rem}.ges-chip{appearance:none;border:1px solid #cbd5e1;border-radius:999px;padding:.22rem .62rem;font-size:.79rem;font-weight:650;background:#fff;\
-color:#334155;cursor:pointer;line-height:1.3;transition:all .12s ease;margin:0 !important}.ges-chip:hover{background:#f1f5f9;border-color:#94a3b8}.ges-chip.is-active{background:#0f172a;border-color:#0f172a;color:#fff}.ges-chip.is-active.eligible{background:#2b8a3e;\
-border-color:#2b8a3e}.ges-chip.is-active.scopus{background:#3568a8;border-color:#3568a8}.ges-chip.is-active.unsuitable{background:#c92a2a;border-color:#c92a2a}.ges-chip.is-active.review{background:#9c6500;border-color:#9c6500}\
-.ges-chip.is-active.score-high{background:#15803d;border-color:#15803d}.ges-chip.is-active.score-3{background:#0c8599;border-color:#0c8599}.ges-chip.is-active.score-2{background:#1d4ed8;border-color:#1d4ed8}.ges-chip.is-active.score-1{background:#7048e8;\
-border-color:#7048e8}.ges-chip.is-active.score-zero{background:#64748b;border-color:#64748b}.ges-chip.is-active.score-neg{background:#9f1239;border-color:#9f1239}.ges-chip-sep{width:1px;height:1.1rem;background:#cbd5e1;margin:0 .15rem}.ges-table-wrap{width:100%;\
-overflow:auto;border:1px solid #d5dbe2;border-radius:7px}.ges-table{width:100%;min-width:80rem;table-layout:fixed;border-collapse:collapse;background:#fff;color:#202a34}.ges-table tr[hidden]{display:none !important}.ges-table th{position:sticky;top:0;z-index:1;\
-background:#eef2f5;color:#33404d;text-align:left;font-size:.78rem}.ges-table th,.ges-table td{border-bottom:1px solid #e2e6ea;padding:.65rem .7rem;vertical-align:top}.ges-table td{font-size:.82rem;line-height:1.4}.ges-table th:nth-child(1){width:4.6rem}\
-.ges-table th:nth-child(2){width:4.2rem}.ges-table th:nth-child(3){width:11.5rem}.ges-table th:nth-child(4){width:11rem}.ges-table th:nth-child(5){width:12.8rem}.ges-table th:nth-child(6){width:13.9rem}.ges-table th:nth-child(7){width:13.2rem}\
-.ges-table th:nth-child(8){width:8.8rem}.ges-row.review{background:#fffaf0}.ges-row.eligible.score-high{background:#eefaf3}.ges-row.eligible.score-3{background:#f2fbfd}.ges-row.ges-identity-review{background:#fffaf0}.ges-badge{display:inline-block;border-radius:999px;\
-padding:.25rem .6rem;color:#fff;font-size:.78rem;font-weight:750;white-space:nowrap}.ges-badge.eligible{background:#2b8a3e}.ges-badge.score-high{background:#15803d}.ges-badge.score-3{background:#0c8599}.ges-badge.score-2{background:#1d4ed8}\
-.ges-badge.score-1{background:#7048e8}.ges-badge.score-zero{background:#64748b}.ges-badge.score-neg{background:#9f1239}.ges-badge.scopus{background:#3568a8}.ges-badge.unsuitable{background:#c92a2a}.ges-badge.review{background:#9c6500}.ges-badge.pending{background:#94a3b8}\
-.ges-reason-fail{color:#a40e21;font-weight:700}.ges-reason-review{color:#8a4b08;font-weight:650}.ges-reason-plus{color:#087f5b;font-weight:650}.ges-reason-minus{color:#b42318;font-weight:650}.ges-affil{margin-top:.24rem;font-size:.76rem;color:#475569;line-height:1.35;\
-overflow-wrap:anywhere}.ges-country.z1{background:#dcfce7;color:#15803d}.ges-country.z2{background:#ffedd5;color:#c2410c}.ges-country.z3{background:#fee2e2;color:#b91c1c}.ges-row.pending{background:#f7f9fb}.ges-email{display:inline-block;overflow-wrap:anywhere;\
-color:#1a73e8;margin-top:.14rem;line-height:1.1;cursor:pointer;border-bottom:1px dashed #1a73e8}.ges-email:hover{color:#1557b0}.ges-copy-tip{color:#888;margin-left:.35rem;font-size:.76rem;font-weight:normal;white-space:nowrap}.ges-subjects .ges-line{white-space:normal;\
-overflow-wrap:anywhere}.ges-name-link{font-weight:700;color:#111827;text-decoration:underline;text-decoration-color:#94a3b8;text-underline-offset:2px}.ges-name-link:hover{color:#1a73e8;text-decoration-color:#1a73e8}.ges-gate-link{color:inherit;text-decoration:underline;\
-text-decoration-color:currentColor;text-underline-offset:2px}.ges-gate-link:hover{opacity:.78}.ges-line+.ges-line{margin-top:.18rem}.ges-fail{color:#a40e21;background:#ffe4e8;border-left:3px solid #c81e32;border-radius:3px;padding:.12rem .35rem;font-weight:750}\
-.ges-unknown{color:#7a5b16;background:#fff5d6;border-left:3px solid #a77c20;border-radius:3px;padding:.12rem .35rem;font-weight:750}.ges-identity-warning{color:#8a4b08;background:#fff1cc;border-left:3px solid #b36b00;border-radius:3px;padding:.18rem .35rem;font-weight:750}\
-.ges-loading td{color:#687481;font-style:italic}").appendTo(document.head);const s=e('<fieldset id="ges-panel">').html('<legend>GE Invitation Screening<button type="button" id="ges-wide" title="宽屏模式"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">\
-<rect x="1.75" y="4.25" width="16.5" height="11.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.5 10 7.5 7v6z"/><path d="M15.5 10 12.5 7v6z"/></svg></button></legend><div class="ges-field"><label for="ges-emails">邮箱</label>\
-<textarea id="ges-emails" spellcheck="false" placeholder="scholar1@university.edu"></textarea></div><details class="ges-params"><summary>参数与评分规则</summary><div class="ges-param-section"><div class="ges-param-head"><div class="ges-param-title">\
-硬性门槛<span class="ges-param-sub">任一不达标判「不合适」；Full 模式另要求 GE 可 Proceed、无 Ethics Card</span></div><button type="button" class="ges-btn ges-btn-sm" id="ges-reset-params">恢复默认参数</button></div><div class="ges-gate-bar"><div class="ges-gate-item">\
-<label for="ges-min-h">最低 h-index ≥</label><input id="ges-min-h" class="ges-num" type="number" min="0" max="500"></div><div class="ges-gate-item"><label for="ges-subject">Scopus 学科</label>\
-<input id="ges-subject" class="ges-num is-text" type="text" placeholder="Mathematics"></div><div class="ges-gate-item"><label for="ges-subject-rank">学科排名 ≤ #</label><input id="ges-subject-rank" class="ges-num" type="number" min="1" max="50"></div>\
-<div class="ges-gate-item"><label for="ges-min-subject-percentage">学科比例 ≥</label><input id="ges-min-subject-percentage" class="ges-num" type="number" min="0" max="100" step="any">%</div><div class="ges-gate-item"><label for="ges-max-reject-rate">近3年拒稿率 ≤</label>\
-<input id="ges-max-reject-rate" class="ges-num" type="number" min="0" max="100">%<span class="ges-rule-note">(仅当 ≥ <input id="ges-min-reject-subs" class="ges-num" type="number" min="1" max="500"> 篇时)</span></div></div></div><div class="ges-param-section">\
-<div class="ges-param-head"><div class="ges-param-title">评分规则<span class="ges-param-sub">仅 Full 模式生效；右侧填条件与分值，分值填 0 即关闭该项</span></div></div><div class="ges-rule-grid"><div class="ges-rule-row"><div class="ges-rule-label"><b>近期投稿</b>\
-<span class="ges-rule-note">不含撤稿</span></div><div class="ges-rule-ctrl" title="1-3月统计前三个自然年，4-12月统计当年及前两年"><span>3年 ≥ <input id="ges-min-sub-three-years" class="ges-num" type="number" min="1" max="500"> 篇</span><span class="ges-rule-pts is-plus">\
+!function(){"use strict";if("undefined"!=typeof window&&window.top!==window)return;const e="https://susy.mdpi.com";if("undefined"!=typeof window&&!globalThis.__GE_SCREEN_TEST__&&location.origin!==e&&"https://www.scopus.com"!==location.origin)return;const t="undefined"!=
+typeof jQuery?jQuery:globalThis.jQuery,n="susy_ge_screener_",r="susy_ge_scopus_bridge_",i="ge_screen_request",s="ge_screen_channel",o="GE_Check_SI_ID",a="342143",c=Number.POSITIVE_INFINITY,l=2350,u=1200,d="[工作中] Scopus Scholar Screening — 请勿关闭",m=Object.freeze({AGRI:
+"Agricultural and Biological Sciences",ARTS:"Arts and Humanities",BIOC:"Biochemistry, Genetics and Molecular Biology",BUSI:"Business, Management and Accounting",CENG:"Chemical Engineering",CHEM:"Chemistry",COMP:"Computer Science",DECI:"Decision Sciences",DENT:"Dentistry",
+EART:"Earth and Planetary Sciences",ECON:"Economics, Econometrics and Finance",ENER:"Energy",ENGI:"Engineering",ENVI:"Environmental Science",HEAL:"Health Professions",IMMU:"Immunology and Microbiology",MATE:"Materials Science",MATH:"Mathematics",MEDI:"Medicine",MULT:
+"Multidisciplinary",NEUR:"Neuroscience",NURS:"Nursing",PHAR:"Pharmacology, Toxicology and Pharmaceutics",PHYS:"Physics and Astronomy",PSYC:"Psychology",SOCI:"Social Sciences",VETE:"Veterinary"}),p=Object.freeze({"email-doc":"Scopus（通过邮箱关联论文匹配）",email:
+"Scopus（通过邮箱匹配）",orcid:"Scopus（通过 ORCID 匹配）","name-affil":"Scopus（通过姓名+机构匹配）",susy:"Scopus（来自 SuSy 链接）"}),f={yes:"✓",no:"✕","not-applicable":"∅",pending:"…"},g=
+/[A-Z0-9](?:[A-Z0-9.!#$%&'*+/=?^_`{|}~-]*[A-Z0-9])?@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+/gi,h=Object.freeze({queryMode:"scopus",minimumHIndex:8,subjectName:"Mathematics",maximumSubjectRank:5,minimumSubjectPercentage:null,
+maximumRejectionRate:50,minimumRejectionRateSubmissions:3,minimumSubmissionsPastThreeYears:5,submissionScore:1,minimumReviewsPastYear:2,minimumReviewAcceptRate:30,reviewScore:1,geRoleScore:2,geInterestScore:1,inactivePubYears:5,inactivePubPenalty:2,inactiveInviteLimit:5,
+inactiveInvitePenalty:1,mailLookbackDays:180,minimumRecentMails:1,recentMailScore:1}),b=Object.freeze(["Guest Editor","Topic Editor","Editorial Board Member","Section Board Member","Topical Advisory Panel Member","Section Editor","Academic Editor","Associate Editor",
+"Editor-in-Chief"]),y=Object.freeze({eligible:{label:"合适",suitable:!0},scopus:{label:"基础通过",suitable:null},unsuitable:{label:"不合适",suitable:!1},review:{label:"待复核",suitable:null}}),w={channelId:"",requestKey:"",readyKey:"",workerHandle:null,readyPromise:null,
+requests:new Map,pending:new Map,cleanupRegistered:!1};function v(e,t=0){const n=Number(e);return Number.isFinite(n)?n:t}function S(e){if(null==e||""===e||"boolean"==typeof e)return null;const t=Number(e);return Number.isInteger(t)&&t>1800?t:null}function k(e,t,n,r){if(""===
+e||null==e||"boolean"==typeof e)return r;const i=Number(e);return Number.isFinite(i)?Math.min(n,Math.max(t,i)):r}function I(e){return Array.from(new Set(e.filter(Boolean)))}function x(e){return String(e||"").replace(/\u00a0/g," ").replace(/\s+/g," ").trim()}function j(e){
+return I((String(e||"").match(g)||[]).map(e=>e.toLowerCase()))}function E(e,t){const n=j(e)[0]||"",r=j(t)[0]||"";if(!n||!r)return!1;if(n===r)return!0;const[i,s]=n.split("@"),[o,a]=r.split("@"),c=i.replace(/\+.*/,"").replace(/[^a-z0-9]/g,""),l=o.replace(/\+.*/,"").replace(
+/[^a-z0-9]/g,"");return(s===a||s.endsWith(`.${a}`)||a.endsWith(`.${s}`))&&c.length>=3&&c===l}function P(e){const t=/^(?:prof|professor|dr|doctor|mr|mrs|ms|miss|sir|jr|sr|phd|md)$/;return x(e).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[’']/g,"").replace(
+/[^\p{L}\p{N}]+/gu," ").split(" ").filter(e=>e&&!t.test(e))}function R(e,t){const n=P(e),r=P(t);if(!n.length||!r.length)return!1;const i=e=>{const{first:t,last:n}=M(e);return P(n).join("")+","+P(t).join("")};if(i(e)===i(t))return!0;if(n.join(" ")===r.join(" "))return!0;
+const[s,o]=n.length<=r.length?[n,r]:[r,n];if(s.length<2)return!1;const a=new Set;return s.every(e=>{const t=o.findIndex((t,n)=>!a.has(n)&&(e===t||1===e.length&&t.startsWith(e)||1===t.length&&e.startsWith(t)));return!(t<0||(a.add(t),0))})}function M(e){const t=x(e).replace(
+/^(?:(?:prof|professor|dr|doctor|mr|mrs|ms|miss)\.?\s+)+/i,"").trim();if(!t)return{last:"",first:""};if(t.includes(",")){const[e,...n]=t.split(",");return{last:x(e),first:x(n.join(" "))}}const n=t.split(" ");if(1===n.length)return{last:n[0],first:""};const r=n.length>2&&
+/^(?:van|von|de|del|della|di|da|dos|das|du|le|la|el|al|bin|ibn|st\.?)$/i.test(n[n.length-2])?n.length-2:n.length-1;return{last:n.slice(r).join(" "),first:n.slice(0,r).join(" ")}}function _(e){const t=x(e).replace(/This link is disabled\.?/gi,"").replace(
+/\bBlocked\s+Info\b/gi,"").replace(/\bEdit\s+Reviewer\b/gi,"").replace(/^(?:Info|CRM|Overview:?)\s+/i,"").replace(/\s+Info$/i,"").trim();return!t||/^(?:info|crm|edit|n\/?a|none|null|undefined|unknown|-+|—+)$/i.test(t)||/@|https?:\/\//i.test(t)||!/\p{L}/u.test(t)?"":
+t}function $(e){const t=x(e).replace(/This link is disabled\.?/gi,"").replace(/^Info\s+/i,"").trim();if(!t)return"";const n=t.replace(/^\d+\s*/,"").split(/[,;，；]/).map(e=>x(e.replace(/\b\d{4,6}\b/g,""))).filter(Boolean),r=
+/\b(university|univ\.?|universit\S*|institute|inst\.?|academy|polytechnic|politecnico|hochschule|college|hospital|cnrs|inria|csic|infn|cern|egyetem)\b/i,i=/\b(department|dept\.?|school of|faculty of|college of|laboratory|key lab|division|ministry|group|program)\b/i;
+return n.find(e=>r.test(e)&&!i.test(e))||n.find(e=>r.test(e))||(1===n.length?n[0]:"")}function A(e,t){const n=
+/^(?:national|research|technology|international|science|sciences|center|centre|of|the|and|for|in|at|de|la|du|des|del|di|da|von|fur|fuer|und|et|university|universidad|universidade|universitatea|universit\S*|institute|department|dept|school|faculty|college|egyetem|academy)$/i,
+r=e=>P(e).filter(e=>e.length>=3&&!n.test(e)),i=r(e),s=r(t);return!(!i.length||!s.length)&&(i.every(e=>s.includes(e))||s.every(e=>i.includes(e)))}function C(e,t){const n=(j(e)[0]||"").split("@")[0]?.replace(/\+.*/,"").toLowerCase()||"",r=P(t).filter(e=>e.length>=4);
+return n.length>=4&&r.some(e=>n.includes(e))}function N(e,t){const n=(j(e)[0]||"").split("@")[1]||"",r=(j(t)[0]||"").split("@")[1]||"";return!(!n||!r||
+/^(gmail|163|126|qq|sina|sohu|yeah|foxmail|outlook|hotmail|live|msn|yahoo|icloud|me|protonmail|proton|aol|mail|yandex|gmx|web|naver|hanmail|daum)\./i.test(n))&&(n===r||n.endsWith(`.${r}`)||r.endsWith(`.${n}`))}function T(e){return String(e||"").toUpperCase().match(
+/\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b/)?.[0]||""}function G(e){return x(e).toLowerCase()}const Y=Object.freeze({jan:0,january:0,feb:1,february:1,mar:2,march:2,apr:3,april:3,may:4,jun:5,june:5,jul:6,july:6,aug:7,august:7,sep:8,sept:8,september:8,oct:9,october:9,nov:10,november:
+10,dec:11,december:11});function q(e){const t=x(e),n=t.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);if(n){const e=new Date(Number(n[1]),Number(n[2])-1,Number(n[3]));return Number.isNaN(e.getTime())?null:e}const r=t.match(/\b(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\b/);if(!r)return null;
+const i=Y[r[2].toLowerCase()];if(!Number.isInteger(i))return null;const s=new Date(Number(r[3]),i,Number(r[1]));return Number.isNaN(s.getTime())?null:s}function D(e,t=new Date){const n=e instanceof Date?e:q(e);if(!n)return!1;const r=new Date(t.getTime());r.setHours(0,0,0,0),
+r.setFullYear(r.getFullYear()-1);const i=new Date(t.getTime());return i.setHours(23,59,59,999),n>=r&&n<=i}function L(e){const t=document.implementation.createHTMLDocument("");t.documentElement.innerHTML=String(e||""),t.querySelectorAll(
+"script,style,noscript,template,.ui-dialog,#same-scholar-profile-info,.suspected-same-scholar-container").forEach(e=>e.remove());const n=x(t.title);if(/sign in|log in|login|error 404|permission denied/i.test(n)||t.querySelector('input[type="password"]'))throw new Error(
+"登录状态已失效。");return t}function B(e){return(e.body?.innerText||e.body?.textContent||"").replace(/\u00a0/g," ")}function O(e){return x(e?.innerText||e?.textContent||"")}function V(e){return t("table",e).get().map(e=>t("tr",e).get().map(e=>t("th,td",e).get().map(
+O)))}function F(e,t){for(const n of e){const e=n.findIndex(e=>t.every(t=>e.some(e=>x(e).toLowerCase()===t.toLowerCase())));if(e>=0)return{headers:n[e],rows:n.slice(e+1).filter(e=>e.some(Boolean))}}return{headers:[],rows:[]}}function U(e){for(const n of t("a[href]",e)){
+const e=String(n.href||"").match(/scopus\.com\/(?:authid\/detail\.uri\?[^#]*authorId=|pages\/authors\/)(\d+)/i);if(e)return e[1]}const n=B(e).match(/scopus\.com\/(?:authid\/detail\.uri\?[^\s]*authorId=|pages\/authors\/)(\d+)/i);return n?n[1]:null}function H(e){for(
+const n of t("a[href]",e)){const e=String(n.getAttribute("href")||n.href||"").match(/\/(?:reivewer\/managment|reviewer\/management)\/edit\/(\d+)/i);if(e)return e[1]}const n=t('[data-auto-load-url*="/list/reviewer/invitations-history/"]',e)[0];return String(n?.getAttribute(
+"data-auto-load-url")||"").match(/invitations-history\/(\d+)/i)?.[1]||null}function z(e){return I(String(e||"").split(/\r?\n/).flatMap(e=>b.filter(t=>new RegExp(`^\\s*(?:[-•]\\s*)?${t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}\\s+(?:of|for|in)\\s+\\S`,"i").test(
+e))))}function W(e){const t=String(e||"").toLowerCase();return"grey"===t?"Gray":t?`${t[0].toUpperCase()}${t.slice(1)}`:""}const J=(e,t)=>Array.from(e?.querySelectorAll(t)||[]),K=e=>x(e?.textContent);function Z(e){for(;e;e=e.parentElement)if(e.hidden||e.disabled||e.matches(
+'[inert],[aria-hidden="true"],[aria-disabled="true"],.hide,.hidden,.d-none,.disabled')||/display\s*:\s*none|visibility\s*:\s*hidden/i.test(e.getAttribute("style")))return!1;return!0}const X=
+'script,style,template,noscript,nav,footer,#footer,.footer,[role="contentinfo"],.ui-dialog,#same-scholar-profile-info,.suspected-same-scholar-container';function Q(e,t=e.querySelector("#maincol,main")||e.body){const n=e.createTreeWalker(t,4),r=[];for(;n.nextNode();){const e=
+n.currentNode;e.data.trim()&&!e.parentElement.closest(X)&&r.push(e.data)}return x(r.join(" "))}function ee(e){const t=[],n=[];let r=!1;const i=/\b(red|orange|yellow|gr[ae]y|green|blue|black|purple|white)\b/i,s=e=>[e?.getAttribute("title"),e?.getAttribute(
+"data-original-title"),e?.getAttribute("aria-label"),e?.getAttribute("class"),e?.getAttribute("alt")].join(" ").replace(/[_-]/g," ");for(const o of J(e.querySelector("#maincol,main")||e,'.card-badge,[title],[data-original-title],[aria-label],[class*="card-"],[alt]')){if(
+o.closest(X))continue;const e=o.classList.contains("card-badge")||/\bcard-(?:red|orange|yellow|gr[ae]y)\b/i.test(o.className),a=s(o)+(e?" "+K(o):"");if(!e&&!/\b(?:ethics?|reviewer)\s+(?:\w+\s+)?card\b/i.test(a))continue;const c=o.parentElement,l=[a,s(o.querySelector(
+"[title],[data-original-title]")),s(c),K(o.closest("tr")?.querySelector("th,td:first-child")),K(o.previousElementSibling),c?.childElementCount<=2?K(c):""].find(e=>/\b(?:ethics?|reviewer)\b/i.test(e))||"",u=W((a+" "+l).match(i)?.[1])||"Card";/\bethics?\b/i.test(l)?t.push(u):
+/\breviewer\b/i.test(l)?n.push(u):e&&(r=!0)}for(const r of Q(e).matchAll(/\b(ethics?|reviewer)\s+(red|orange|yellow|gr[ae]y|green|blue|black|purple|white)\s+card\b/gi))(/^ethic/i.test(r[1])?t:n).push(W(r[2]));return{ethicsCards:I(t),reviewerCards:I(n),unknownCard:
+r}}function te(e){const t=/^(?:EBM|Editorial Board Member|(?:(?:Section|Associate) )?(?:Editor[- ]in[- ]Chief|EiC))$/i,n=
+/\b(?:former|previous(?:ly)?|was|were|inactive|past|ex[- ]|resigned|removed|retired|ended|terminated|expired|closed|completed|offline|invited|declined|rejected|pending|proposed|withdrawn|cancelled|canceled|invitation|not(?!\s+invite\b)|no longer)\b/i,r=e.querySelector(
+"#maincol,main")||e.body;for(const e of J(r,"table")){if(e.closest(X)||!Z(e))continue;let r=-1,i=-1;for(const s of e.rows){const e=Array.from(s.cells,K);if(e.some(e=>/^(?:editor )?role$/i.test(e)))r=e.findIndex(e=>/^(?:editor )?role$/i.test(e)),i=e.findIndex(e=>
+/^(?:appointment )?status$/i.test(e));else if(r>=0&&i>=0&&t.test(e[r])&&/^(?:active|current|online|ongoing|appointed)\b/i.test(e[i])&&!n.test(e[i]))return e[r]}}for(const i of[r,...J(r,'p,li,div,td,[data-section="editors"]')]){if(i.closest(X)||i.querySelector(
+"table,p,li,div")||!Z(i))continue;const r=i.closest("tr,li,.row");if(r&&n.test(Q(e,r)))continue;const s=Q(e,i).split(/[.!]\s+You are not allowed/i)[0];if(!s||n.test(s))continue;const o=s.replace(/^.*?\b(?:is|serves as|serving as|appointed as)\s*:?\s+|^[-•]\s*/i,"").match(
+/^(?:(?:already|also|currently|an?|the|current|active)\s+)*(EBM|Editorial Board Member|(?:(?:Section|Associate) )?(?:Editor[- ]in[- ]Chief|EiC))(?=\s+(?:of|for|in|at)\s+\S|\s*[-:(,]\s*(?:active|current|appointed|online)\b|[.!]?$)/i);if(o&&(!t.test(s)||i.closest(
+'[data-section="editors"]')))return o[1]}return""}function ne(e,t=!1){const n=x(e);if(/\bblocked by (?:the )?Fmail system\b/i.test(n))return"Fmail 系统禁邀";if(/blocked by all journals/i.test(n))return"所有期刊禁邀";if(/blocked by (?:the|this) journal/i.test(
+n))return"本刊禁邀";if(/(?:invited|contacted).{0,180}(?:last|past|within(?: the)?) 90 days/i.test(n))return"90 天内已邀";if(/working for an online (?:special issue|topic)/i.test(n))return"正在负责在线特刊或 Topic";const r=n.match(
+/\b(?:(?:not allowed|forbidden|not permitted|unable) to (?:invite|add)|(?:cannot|can not|can['’]t) (?:be invited|be added|invite|add)|do not invite)\b(?: (?:this |the )?(?:editor|scholar|researcher|guest editor))?/i);return r?
+/\b(?:EBM|Editorial Board Member) of (?:(?:an?|the) )?other journals?\b/i.test(n)?"EBM":/within (?:the (?:last |past )?)?24 hours/i.test(n)?"24 小时内不可重复邀请":t?"SuSy 禁邀："+r[0]:"SuSy 明示禁邀":""}function re(e,t=!1){const n=[],r=[[
+/Please check if the Chinese scholar come from national 985 or 211 project universities\b[^.!?]*/gi,"985/211 提醒"],[/Private email\.?\s*It is recommended to invite institutional email addresses\b[^.!?]*/gi,"私人邮箱"],[
+/Please click ['‘’"]?Update Referee['‘’"]? to add ['‘’"]?H-index['‘’"]? for this referee/gi,"更新 H-index 提醒"]];function i(e){for(const[t,i]of r)e=e.replace(t,()=>(n.push(i),""));return e.replace(/\b(?:reviewer\s+(?:\w+\s+)?card|warning|notice|please note)\b/gi,
+"").replace(/[\s:;.!×*…-]/g,"")}i(Q(e));const s=J(e,".error,.warning,.alert,.alert-box,.text-danger,.notify-danger,.form-error").some(e=>{if(!Z(e)||e.closest(X)||e.closest(".card-badge"))return!1;const n=e.cloneNode(!0);n.querySelectorAll(".card-badge").forEach(e=>e.remove(
+));const r=K(n);return(!t||!(ne(r)||z(r).length||/publishers and MEs can add GEs|^Ethics? (?:\w+ )?Card\b/i.test(r)))&&i(r)&&!/^Reviewer(?: \w+)? Card(?:\s*[:()-]?\s*(?:red|orange|yellow|gr[ae]y|green)\)?)?$/i.test(r)});return{notes:I(n),warnings:s}}function ie(e){const{
+notes:t,warnings:n}=re(e,!0);return n&&t.push("其他提示，请核对"),{tips:t,blocked:ne(Q(e),!0)}}function se(e,n=new Date){const r="string"==typeof e?L(e):e,i=B(r);if(!/Overview:/i.test(i))throw new Error("Info 页面异常");const s=i.search(
+/Voucher Record|reviewer information:/i),o=x(s>=0?i.slice(0,s):i.slice(0,12e3)),a=t('[data-section="reviewer-profile"] a',r).get().find(e=>/Edit\s+Reviewer/i.test(O(e))),c=_(a?t(a).prev("b").text():"")||_(t('[data-section="reviewer-profile"] b',r).first().text())||_(t(
+'[data-section="editors"] b',r).first().text())||_(t('[data-section="account-info"] b',r).first().text()),l=o.match(/Overview:\s*\S+\s+(?:CRM\s+)?(.+?)\s*\([^)]*\)\s*(?:registered on (?:SUSY|SciProfiles)|is:|$)/i),u=new Map;t(
+'[data-section="submitted-manuscripts"] table tr',r).each((e,n)=>{const r=t(".status",n)[0],i=t(".submission-date",n)[0];if(!r&&!i)return;const s=t(".msid",n).get().map(O).find(e=>e&&!/^Manuscript Summary$/i.test(e))||`sub-${e}`;u.has(s)||u.set(s,{status:O(r),date:
+i?.getAttribute("title")||O(i)})});const d=Array.from(u.values()),m=d.filter(e=>!/\bwithdrawn\b/i.test(e.status)),p=Array.from(i.matchAll(/submitted\s+(\d+)\s+manuscripts?/gi),e=>Number(e[1])).reduce((e,t)=>e+t,0),f=t('[data-section="editors"]',r)[0],g=f?B({body:f}):"",h=f?
+b.filter(e=>new RegExp(`\\bis:\\s*${e.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}\\s+(?:of|for|in)\\s+\\S`,"i").test(g)):[],y=t('[data-section="reviewer-profile"] tr',r).get().find(e=>/^Affiliation$/i.test(O(t("th",e)[0]))),w=y?x(O(t("td",y)[0])).replace(
+/This link is disabled\.?/gi,""):"",S=T(o)||T(r.querySelector('[data-section] a[href*="orcid.org/"]')?.href),{latestYear:k,matched:I}=function(e,t=new Date){const n=t.getFullYear()-(t.getMonth()<3?1:0),r=new Date(t.getTime());r.setHours(23,59,59,999);const i=[];for(
+const t of e){if(/\bwithdrawn\b/i.test(t.status))continue;const e=t.date instanceof Date?t.date:q(t.date);if(!e||e>r)continue;const s=n-e.getFullYear();s>=0&&s<3&&i.push({record:t,index:s})}return{latestYear:n,matched:i}}(m,n),j=Array.from({length:3},(e,t)=>({year:k-t,count:
+0}));let E=0;for(const{record:e,index:t}of I)j[t].count+=1,/^rejected\b/i.test(e.status)&&(E+=1);return{name:c||_(l?.[1]||""),affiliation:w,orcid:S,submitted:d.length?m.length:p,rejected:m.filter(e=>/^rejected\b/i.test(e.status)).length,submittedByYear:j,
+rejectedPastThreeYears:E,reviewed:v(i.match(/reviewed\s+(\d+)\s+manuscripts?/i)?.[1]),scopusId:U(r),reviewerId:H(r),...ee(r),..."string"==typeof e&&ie(r),roles:h,roleHistory:h.length>0}}function oe(e){const n="string"==typeof e?L(e):e,r=Q(n),i=J(n.querySelector(
+"#maincol,main")||n,'button,input[type="button"],input[type="submit"],a').some(e=>!e.closest(X)&&Z(e)&&/^Proceed$/i.test(K(e)||e.value||"")),s="string"==typeof e&&ie(n),o=/publishers\s+and\s+MEs\s+can\s+add\s+GEs/i.test(r),a=s?.blocked||ne(r,!0)||(o?
+"仅 Publisher 和 ME 可添加 GE":""),c=n.querySelector('a.morphNotes:is([title="GE/TE notes"],[data-load-url*="PresentEditor"]:not([title])) .ms-note-add')?.closest("a"),l=c?.dataset.loadUrl,u=!i||a||o?"no":"yes",d=V(n),m=F(d,["Special Issue","Status"]),p=m.headers.findIndex(
+e=>/^Status$/i.test(e)),f=m.rows.map(e=>({specialIssue:e[0]||"",journal:e[1]||"",status:p>=0?G(e[p]):"",cells:e})),g=F(d,["Role","Journal","Status"]),h=g.headers.findIndex(e=>/^Status$/i.test(e)),y=g.headers.findIndex(e=>/^Role$/i.test(e)),w=g.headers.findIndex(e=>
+/^Journal$/i.test(e)),S=g.rows.map(e=>({role:e[y]||"",journal:e[w]||"",status:h>=0?G(e[h]):"",cells:e})),k=f.map(e=>e.status).filter(Boolean),j=x(r),E=_(j.match(/Name:\s*(.*?)\s*Title:/i)?.[1]||""),P=x(j.match(
+/Affiliation:\s*(.*?)\s*(?:Homepage:|H-index:|Scilit|Research keywords:|Notes:|----)/i)?.[1]||"").replace(/This link is disabled\.?/gi,"").replace(/^Info\s+/i,"").trim(),R=k.filter(e=>/^accepted\b/.test(e)).length,M=k.filter(e=>/^interested\b/.test(e)).length,$=k.filter(e=>
+/^declined\b/.test(e)).length,A=k.filter(e=>e&&"proposed"!==e).length,C=S.filter(e=>/^(?:online|active|current|ongoing|appointed|completed|closed|expired|offline|resigned)\b/.test(G(e.status))&&e.journal&&b.some(t=>G(t)===G(e.role))),N=I(t("p,li,td,div",n).get().flatMap(e=>
+z(O(e)))),Y=I([...N,...C.map(e=>e.role)]);if(!i&&!a&&!/E-?Mail:|Name:|not allowed to invite|Special Issue|publishers\s+and\s+MEs\s+can\s+add\s+GEs/i.test(r))throw new Error("GE 页面异常");return{hasProceed:i,proceedStatus:u,blocked:a,tips:s?.tips,noteUrl:
+/^\/user\/display\/morph_notes\/\d+\/MDPI%5CSudaBundle%5CEntity%5CPresentEditor\/4$/i.test(l)?l:c?null:"",orcid:T(n.querySelector('a[href*="orcid.org/"]')?.href),...ee(n),name:E,affiliation:P,hIndex:v(j.match(/H-index:\s*(\d+)/i)?.[1],null),scopusId:U(n),roleRows:C,
+assignmentRoles:N,roles:Y,acceptedCount:R,interestedCount:M,declinedCount:$,attemptCount:A,roleHistory:Y.length>0}}function ae(e){const t=L(e),n=B(t);if(!/Primary email:|Email:|reviewer/i.test(n))throw new Error("Reviewer 页面异常");return{reviewPastYear:v(n.match(
+/Number of review received in the past year:\s*(\d+)/i)?.[1]),scopusId:U(t),reviewerId:H(t)}}function ce(e,t=new Date){const n=F(V(L(e)),["Manuscript ID","Status","Added on"]);if(!n.headers.length)throw new Error("Reviewer 历史页面异常");const r=n.headers.findIndex(e=>
+/^Status$/i.test(e)),i=n.headers.findIndex(e=>/^Added on$/i.test(e));return function(e,t=new Date){const n=e=>/^(?:Accepted|Review received|Report received)\b/i.test(x(e)),r=e.filter(e=>x(e.status)),i=r.filter(e=>n(e.status)),s=r.filter(e=>D(e.addedOn,t)||n(e.status)&&D(q(
+e.status),t));return{invitationCount:r.length,acceptedCount:i.length,declinedCount:r.filter(e=>/^Declined\b/i.test(x(e.status))).length,invitationPastYearCount:s.length,acceptedPastYearCount:s.filter(e=>n(e.status)).length}}(n.rows.map(e=>({status:e[r]||"",addedOn:e[i]||
+""})),t)}function le(e,n=!1){const r=L(e),i=B(r);if(!/Summary of current results batch:|Search:/i.test(i))throw new Error("MailsDB 页面异常");const s=t("article",r)[0],o=B(s?{body:s}:r),a=i.match(/Summary of current results batch:\s*(\d+)/i);if(n&&!a)throw Error(
+"MailsDB 数据缺失");const c=[];for(const e of t("table tr",r))for(const n of t("td",e)){const e=O(n).match(/^(\d{4}-\d{2}-\d{2})(?:\s+\d{2}:\d{2}:\d{2})?$/);e&&c.push(e[1])}const l=Array.from(o.matchAll(/Submitted\s+(\d+)\s+papers?/gi),e=>Number(e[1])),u=Array.from(
+o.matchAll(/\b\d+\s+published,\s*(\d+)\s+rejected\b/gi),e=>Number(e[1])),d=Array.from(o.matchAll(/Invited\s+(\d+)\s+times to review\.\s*(\d+)\s+reviews?/gi)),m=t("article .label",r).get().find(e=>/^Editor$/i.test(O(e)));let p=m?.nextElementSibling||null;for(;p&&"DIV"!==
+p.tagName;)p=p.nextElementSibling;const f=p?t("li",p).get().map(O).filter(Boolean):[],g=I((p?f.length?f:[B({body:p})]:[o.match(/(?:^|\n)[ \t]*Editor[ \t]*\n+([\s\S]*)$/i)?.[1]||""]).flatMap(z));return{recentMailCount:v(a?.[1]),latestMail:c[0]||null,authorSubmissions:
+l.reduce((e,t)=>e+t,0),authorRejected:u.reduce((e,t)=>e+t,0),reviewInvitations:d.reduce((e,t)=>e+Number(t[1]||0),0),reviewReports:d.reduce((e,t)=>e+Number(t[2]||0),0),roles:g,roleHistory:g.length>0}}function ue(e,t=null){let n;try{n="string"==typeof e?JSON.parse(e):e}catch(
+e){throw new Error("Scopus API 未返回 JSON。")}if(!n||"object"!=typeof n||!n.authorId)throw new Error("Scopus API 数据不完整。");if(t&&String(n.authorId)!==String(t)&&!n.matchSource)throw new Error("Scopus Author ID 不匹配。");const r=Array.isArray(n.publishedSubjectAreas)?
+n.publishedSubjectAreas.map(e=>{const t=e.count??e.documentCount,n=null==t||""===t?NaN:Number(t);return{code:e.code||"",name:x(e.name||m[e.code]||""),count:Number.isFinite(n)?n:null}}).filter(e=>e.name):[],i="number"==typeof n.hindex||"string"==typeof n.hindex&&""!==
+n.hindex.trim()?Number(n.hindex):NaN,s=Number.isSafeInteger(i)&&i>=0?i:null,o=I([...j(n.emailAddress),...j(n.email),...Array.isArray(n.emailAddresses)?n.emailAddresses.flatMap(j):[]]);return{authorId:String(n.authorId),hIndex:s,documentCount:v(n.documentCount,null),
+citationCount:v(n.citationCount,null),firstPubYear:S(n.firstPubYear),latestPubYear:S(n.latestPubYear),institution:x(n.institution||""),country:x(n.country||""),orcid:T(n.orcId),works:Array.isArray(n.works)?n.works.filter(e=>"string"==typeof e?.title):[],interests:
+Array.isArray(n.interests)?n.interests.filter(e=>"string"==typeof e):[],matchSource:n.matchSource||"",...n.multiScopusPicked>1&&{multiScopusPicked:Number(n.multiScopusPicked)},subjects:r,preferredName:_("string"==typeof n.preferredName?n.preferredName:n.preferredName?.full||
+""),emails:o}}function de(e){return Boolean(e&&e.ok&&e.data)}function me(e,t,n){if(!de(n))return{needsReview:!1,warning:""};const r=n.data,i=I(Array.isArray(r.emails)?r.emails.flatMap(j):[]),s=_(r.preferredName||""),o=I((Array.isArray(t)?t:[t]).map(_)),a=i.some(t=>E(e,t)),c=
+Boolean(s)&&o.some(e=>R(e,s));return a||["email","orcid","email-doc","name-affil"].includes(r.matchSource)?{needsReview:!1,warning:"",emailMatched:a,nameMatched:c,scopusEmails:i,scopusName:s}:{needsReview:!0,warning:"Scopus 身份待核",emailMatched:a,nameMatched:c,
+scopusEmails:i,scopusName:s}}function pe(...e){return Math.max(0,...e.map(e=>v(e)))}function fe(e={}){return{queryMode:"scopus"===e.queryMode||"full"===e.queryMode?e.queryMode:"",minimumHIndex:k(e.minimumHIndex,0,500,h.minimumHIndex),subjectName:x(e.subjectName)||
+h.subjectName,maximumSubjectRank:k(e.maximumSubjectRank,1,50,h.maximumSubjectRank),minimumSubjectPercentage:k(e.minimumSubjectPercentage,0,100,h.minimumSubjectPercentage),maximumRejectionRate:k(e.maximumRejectionRate,0,100,h.maximumRejectionRate),
+minimumRejectionRateSubmissions:k(e.minimumRejectionRateSubmissions,1,500,h.minimumRejectionRateSubmissions),minimumSubmissionsPastThreeYears:k(e.minimumSubmissionsPastThreeYears??e.minimumSubmissionsPastYear,1,500,h.minimumSubmissionsPastThreeYears),submissionScore:k(
+e.submissionScore,0,10,h.submissionScore),minimumReviewsPastYear:k(e.minimumReviewsPastYear,1,500,h.minimumReviewsPastYear),minimumReviewAcceptRate:k(e.minimumReviewAcceptRate,0,100,h.minimumReviewAcceptRate),reviewScore:k(e.reviewScore,0,10,h.reviewScore),geRoleScore:k(
+e.geRoleScore,0,10,h.geRoleScore),geInterestScore:k(e.geInterestScore,0,10,h.geInterestScore),inactivePubYears:k(e.inactivePubYears,1,30,h.inactivePubYears),inactivePubPenalty:k(e.inactivePubPenalty,0,10,h.inactivePubPenalty),inactiveInviteLimit:k(e.inactiveInviteLimit,1,
+1e3,h.inactiveInviteLimit),inactiveInvitePenalty:k(e.inactiveInvitePenalty,0,10,h.inactiveInvitePenalty),mailLookbackDays:k(e.mailLookbackDays,1,3650,h.mailLookbackDays),minimumRecentMails:k(e.minimumRecentMails,1,500,h.minimumRecentMails),recentMailScore:k(
+e.recentMailScore,0,10,h.recentMailScore)}}function ge(e){return e>=4?"score-high":3===e?"score-3":2===e?"score-2":1===e?"score-1":e<0?"score-neg":"score-zero"}function he(e,t){return"function"==typeof skScopusSubjectShare?skScopusSubjectShare(e,t):e>0&&t>0?Math.min(100,100*
+e/t):null}function be(e={},t={},n="full"){const r=fe(t),i=de(e.info)?e.info.data:{},s=de(e.ge)?e.ge.data:{},o=de(e.reviewer)?e.reviewer.data:{},a=de(e.reviewerHistory)?e.reviewerHistory.data:{},c=de(e.mail)?e.mail.data:{},l=de(e.scopus)?e.scopus.data:{};let u="unknown";
+"scopus"!==n&&(e.ge?.pending?u="pending":de(e.ge)&&(u=["yes","no","not-applicable"].includes(s.proceedStatus)?s.proceedStatus:s.hasProceed?"yes":"no"));const d=de(e.mail),m=de(e.reviewerHistory),p=pe(i.submitted,c.authorSubmissions),f=Array.isArray(i.submittedByYear)&&3===
+i.submittedByYear.length?i.submittedByYear:null,g=null===f?null:f.reduce((e,t)=>e+t.count,0),h=null===g?null:v(i.rejectedPastThreeYears,0),b=h,y=null!==g&&g>0?h/g:null,w=pe(i.reviewed,c.reviewReports,a.acceptedCount),k=!e.reviewerHistory?.pending&&"未找到 Reviewer ID"===
+e.reviewerHistory?.error,j=m?v(a.acceptedPastYearCount):pe(o.reviewPastYear,a.acceptedPastYearCount),E=m?v(a.invitationPastYearCount):k?j:null,P=E>0?j/E:null;let R=null,M=null;if(de(e.scopus)&&Array.isArray(l.subjects)&&l.subjects.length){const e=l.subjects.findIndex(e=>x(
+e?.name).toLowerCase()===r.subjectName.toLowerCase());R=e<0?1/0:e+1,e>=0&&(M=he(l.subjects[e].count,l.documentCount))}const _=r.minimumSubjectPercentage>0,A=_&&null!==M&&M<r.minimumSubjectPercentage,C=_&&null===M&&Number.isFinite(R),N=A?"学科比例低":C?"缺学科比例":"",T=I([
+...i.roles||[],...s.roles||[],...c.roles||[]]),G=Boolean(i.roleHistory||s.roleHistory||c.roleHistory),Y=v(s.acceptedCount),q=v(s.interestedCount),D=v(s.attemptCount),L=v(c.recentMailCount),B=S(l.firstPubYear),O=S(l.latestPubYear),V=(new Date).getFullYear();let F=0;const U=[
+],H=[],z=I([...s.tips||[],...i.tips||[]]);"scopus"!==n&&(r.submissionScore>0&&null!==g&&g>=r.minimumSubmissionsPastThreeYears&&(F+=r.submissionScore,U.push(`近3年投稿合计 ${g} 篇 +${r.submissionScore}`)),r.reviewScore>0&&j>=r.minimumReviewsPastYear&&E>0&&100*j>=E*
+r.minimumReviewAcceptRate&&(F+=r.reviewScore,U.push(`近1年审稿 ${j}/${E} (${Math.round(100*P)}%) +${r.reviewScore}`)),r.geRoleScore>0&&(G||Y>0)&&(F+=r.geRoleScore,U.push(`${Y>0?"GE Accepted":"有 MDPI 任职"} +${r.geRoleScore}`)),r.geInterestScore>0&&q>0&&(F+=
+r.geInterestScore,U.push(`GE Interested +${r.geInterestScore}`)),r.recentMailScore>0&&L>=r.minimumRecentMails&&(F+=r.recentMailScore,U.push(`近${r.mailLookbackDays}天来信 ${L} 封 +${r.recentMailScore}`)),r.inactivePubPenalty>0&&de(e.scopus)&&null!==O&&V-O>=
+r.inactivePubYears&&(F-=r.inactivePubPenalty,U.push(`近${r.inactivePubYears}年无发文 (${O}) -${r.inactivePubPenalty}`)),D>=r.inactiveInviteLimit&&!Y&&!q&&(r.inactiveInvitePenalty>0?(F-=r.inactiveInvitePenalty,U.push(`GE 邀 ${D} 次无接受/意向 -${r.inactiveInvitePenalty}`)):
+H.push(`GE 邀 ${D} 次未接受`)));const W=I([...i.reviewerCards||[],...s.reviewerCards||[]]);W.length&&H.push("Reviewer Card: "+W.join("/"));const J=I([...i.ethicsCards||[],...s.ethicsCards||[]]),K=l.institution||$(s.affiliation||i.affiliation)||x(s.affiliation||
+i.affiliation||""),Z=l.country||"",X=ge(F),Q=c.latestMail?String(c.latestMail).trim().split(/\s+/)[0]:null,ee={submissions:p,rejectedSubmissions:b,rejectedPastThreeYears:h,rejectionRate:y,submissionsByYear:f,submissionsPastThreeYears:g,reviews:w,reviewInvitations:m||d||k?pe(
+a.invitationCount,c.reviewInvitations,w):null,reviewPastYear:j,reviewPastYearInvitations:E,reviewPastYearRate:P,recentMails:L,latestMail:Q,attempts:D,accepted:Y,interested:q,declined:v(s.declinedCount),roles:T,ethicsCards:J,reviewerCards:W,institution:K,country:Z,
+firstPubYear:B,latestPubYear:O,score:"scopus"===n?null:F,scoreCode:X,scoreReasons:U,tips:z,notes:H,hIndex:Number.isFinite(l.hIndex)?l.hIndex:null,scopusProfile:Se(l.authorId),subjectName:r.subjectName,subjectRank:R,subjectPercentage:M,subjectPercentageUnknown:C,
+subjectPercentageReason:N,subjects:Array.isArray(l.subjects)?l.subjects.map(e=>e.name):[],subjectDetails:Array.isArray(l.subjects)?l.subjects:[],scopusDocumentCount:l.documentCount,scopusMatchSource:l.matchSource||"",multiScopusPicked:l.multiScopusPicked||0,geProceed:
+"yes"===u||"no"!==u&&null,geProceedStatus:u,hardGateFailures:{proceed:"no"===u,ethicsCard:J.length>0,hIndex:Number.isFinite(l.hIndex)&&l.hIndex<r.minimumHIndex,subject:null!==R&&R>r.maximumSubjectRank,subjectPercentage:A,rejectionRate:null!==g&&g>=
+r.minimumRejectionRateSubmissions&&100*h>g*r.maximumRejectionRate}};return{config:r,metrics:ee,info:i,ge:s,mail:c}}function ye(e,t={}){const n=e.sources||{},{metrics:r,ge:i,info:s}=be(n,t),o=[],a=[];de(n.ge)||a.push("GE 查询失败"),(i.blocked||s.blocked||
+r.hardGateFailures.proceed)&&o.push(i.blocked||s.blocked||"无 Proceed"),(n.info?.data?.unknownCard||n.ge?.data?.unknownCard)&&a.push("卡片类型待核"),de(n.info)||a.push("Info 查询失败"),r.hardGateFailures.ethicsCard&&o.push(`Ethics ${r.ethicsCards.join("/")} Card`),de(
+n.scopus)?(null===r.hIndex?a.push("缺 h-index"):r.hardGateFailures.hIndex&&o.push("h-index 低"),r.subjects.length?r.hardGateFailures.subject&&o.push("学科不符"):a.push("缺 Scopus 学科"),r.subjectPercentageReason&&(r.hardGateFailures.subjectPercentage?o:a).push(
+r.subjectPercentageReason)):a.push("找不到 Scopus 主页"===n.scopus?.error?"找不到 Scopus 主页":"Scopus 查询失败"),r.hardGateFailures.rejectionRate&&o.push("近3年拒稿率高");const c=o.length?"unsuitable":a.length?"review":"eligible",l=o.length?o:a;return{code:c,...y[c],
+hardGateFailed:o.length>0,score:r.score,scoreCode:r.scoreCode,scoreLabel:`${r.score} 分`,gateReasons:l,scoreReasons:r.scoreReasons,reasons:[...l,...r.scoreReasons,...r.notes],metrics:r}}function we(e,t=h,n=null){const{metrics:r}=be({info:n,scopus:e},t,"scopus");if(
+r.hardGateFailures.ethicsCard)return{code:"unsuitable",...y.unsuitable,hardGateFailed:!0,reasons:[`Ethics ${r.ethicsCards.join("/")} Card`],metrics:r};if(!de(e)){const t="找不到 Scopus 主页"===e?.error?"找不到 Scopus 主页":"Scopus 查询失败";return{code:"review",...y.review,
+reasons:[t],metrics:r}}const i=[];return n?.data?.unknownCard&&i.push("卡片类型待核"),null===r.hIndex?i.push("缺 h-index"):r.hardGateFailures.hIndex&&i.push("h-index 低"),r.subjects.length?r.hardGateFailures.subject&&i.push("学科不符"):i.push("缺 Scopus 学科"),
+r.subjectPercentageReason&&i.push(r.subjectPercentageReason),r.hardGateFailures.hIndex||r.hardGateFailures.subject||r.hardGateFailures.subjectPercentage?{code:"unsuitable",...y.unsuitable,hardGateFailed:!0,reasons:i,metrics:r}:i.length?{code:"review",...y.review,reasons:i,
+metrics:r}:{code:"scopus",...y.scopus,reasons:[],metrics:r}}function ve(e){return`${e.getFullYear()}-${String(e.getMonth()+1).padStart(2,"0")}-${String(e.getDate()).padStart(2,"0")}`}const Se=e=>/^\d+$/.test(e)?`https://www.scopus.com/authid/detail.uri?authorId=${e}`:null;
+function ke(e,t,n=null,r=null){const i=encodeURIComponent(e),s=i.replace(/%40/gi,"@"),c=new Date,l=new Date(c.getTime());l.setDate(l.getDate()-t.mailLookbackDays);const u=encodeURIComponent("a5ce29b8b4917729fc1dc44abf2fc686");let d=a;try{const e="undefined"!=
+typeof GM_config&&"function"==typeof GM_config.get?GM_config.get(o):"function"==typeof GM_getValue?GM_getValue(o,a):"";d=String(e||a).trim()||a}catch(e){}return{info:`https://susy.mdpi.com/user/info?emails=${i}`,ge:
+`https://susy.mdpi.com/user/guest_editor/check?email=${i}&special_issue_id=${encodeURIComponent(d)}`,reviewer:`https://susy.mdpi.com/user/reviewer/checking/${u}?email=${i}`,reviewerHistory:r?`https://susy.mdpi.com/list/reviewer/invitations-history/${encodeURIComponent(r)}`:
+null,mail:`https://mailsdb.i.mdpi.com/reversion/search/emails?since_time=${t.mailLookbackDays}&start=${ve(l)}&end=${ve(c)}&fm=true&cc=false&to=false&m_type=&sort=desc&page=1&link=false&bcc=false&search_content=${i}`,infoLink:
+`https://mailsdb.i.mdpi.com/reversion/search/emails?fm=true&cc=true&to=true&m_type=&sort=desc&link=true&bcc=true&search_content=${s}`,scopus:n?`https://www.scopus.com/api/authors/${encodeURIComponent(n)}`:null,scopusProfile:Se(n)}}const Ie=Qe(2),xe=[],je=[],Ee=
+"skSusyCooldown_ge";let Pe=0,Re=0,Me=!1;function _e(){Pe=Date.now()+l,"function"==typeof GM_setValue&&GM_setValue(Ee,Pe)}function $e(){const e="function"==typeof GM_getValue&&Number(GM_getValue(Ee,0))||0,t=Date.now(),n=Math.max(Pe,e-t<3e5?e:0)-t;return n>0?n:(_e(),
+0)}async function Ae(){if(!Me){Me=!0;try{for(;Re<4&&(je.length||xe.length);){const e=je.length?je:xe,{task:t,signal:n,resolve:r,reject:i}=e[0];try{n?.throwIfAborted();const e=globalThis.navigator?.locks?await navigator.locks.request("susy-ge-check",$e):$e();if(e){
+await new Promise(t=>setTimeout(t,e));continue}if(Date.now()>=Pe)continue;n?.throwIfAborted();const s=t();Re++,Promise.resolve(s).then(r,i).finally(()=>{Re--,Ae()}),Date.now()+l>Pe&&_e()}catch(e){i(e)}e.shift()}}finally{Me=!1}}}function Ce(e,t=!1,n){return new Promise((r,
+i)=>{(t?je:xe).push({task:e,signal:n,resolve:r,reject:i}),Ae()})}async function Ne(e,t=e=>e(),n="",r=0,i=!1,s,o="text/html,application/xhtml+xml"){for(let a=0;a<6;a+=1){a>0&&await new Promise(e=>setTimeout(e,1500));const c=await t(async()=>{if(n&&"function"==
+typeof GM_getValue&&"function"==typeof GM_setValue)try{const e=`skSusyCooldown_${n}`,t=Date.now(),i=Number(GM_getValue(e,0))||0,s=i>t&&i-t<3e5?i:t;s>t&&await new Promise(e=>setTimeout(e,s-t)),GM_setValue(e,Date.now()+r)}catch(e){}const t=new AbortController,a=setTimeout(()=>
+t.abort(),45e3);try{const n=await fetch(e,{method:"GET",credentials:"same-origin",redirect:"error",cache:"no-store",headers:{Accept:o},signal:s?AbortSignal.any([t.signal,s]):t.signal});if(429===n.status&&i){const e=n.headers?.get("Retry-After"),t=/^\d+$/.test(e)?Number(e):
+Math.ceil((Date.parse(e)-Date.now())/1e3);throw Object.assign(Error("请求过于频繁，请稍后重试"),{retryAfter:t||0})}if(!n.ok)throw new Error(`HTTP ${n.status}`);if(/\/login|\/signin/i.test(n.url))throw new Error("登录状态已失效");return{text:await n.text(),status:n.status,
+finalUrl:n.url}}catch(e){if("AbortError"===e?.name)throw new Error("查询超时");throw e}finally{clearTimeout(a)}});if(c.text.trim()&&!/Operation too frequently/i.test(c.text))return c;if(i)break}throw new Error("请求过于频繁，请稍后重试")}function Te(e,t=
+"text/html,application/xhtml+xml"){return new Promise((n,r)=>{const i={method:"GET",url:e,timeout:45e3,anonymous:!1,withCredentials:!0,headers:{Accept:t},onload(t){const i=Number(t.status||0);i<200||i>=300?r(new Error(`HTTP ${i||"unknown"}`)):/\/login|\/signin/i.test(
+t.finalUrl||"")?r(new Error("登录状态已失效")):n({text:t.responseText,status:i,finalUrl:t.finalUrl||e,method:"gm-xmlhttp-request"})},ontimeout(){r(new Error("查询超时"))},onerror(){r(new Error("网络请求失败或被浏览器拦截"))}};try{"function"==typeof GM_xmlhttpRequest?
+GM_xmlhttpRequest(i):globalThis.GM?.xmlHttpRequest?Promise.resolve(globalThis.GM.xmlHttpRequest(i)).then(i.onload).catch(i.onerror):r(new Error("Tampermonkey 跨域请求权限不可用"))}catch(e){r(e)}})}function Ge(){return globalThis.crypto?.randomUUID?.()||`${Date.now(
+)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`}function Ye(){if(!w.channelId){w.channelId=Ge(),w.requestKey=`${r}${w.channelId}_requests`,w.readyKey=`${r}${w.channelId}_ready`;try{"function"==typeof GM_deleteValue&&GM_deleteValue(
+w.requestKey)}catch(e){}try{"function"==typeof GM_deleteValue&&GM_deleteValue(w.readyKey)}catch(e){}"undefined"==typeof window||"function"!=typeof window.addEventListener||w.cleanupRegistered||(w.cleanupRegistered=!0,window.addEventListener("pagehide",()=>{De(new Error(
+"Scholar screening 页面已关闭")),Le()},{once:!0}))}}function qe(){if("function"!=typeof GM_setValue)throw new Error("Tampermonkey 共享存储权限不可用");GM_setValue(w.requestKey,Array.from(w.requests.values()))}function De(e){for(const t of Array.from(w.pending.values()))t(
+e)}function Le(){if(w.pending.size)return!1;const e=w.workerHandle,t=w.requestKey,n=w.readyKey;w.workerHandle=null,w.readyPromise=null,w.requests.clear(),w.channelId="",w.requestKey="",w.readyKey="";try{t&&"function"==typeof GM_deleteValue&&GM_deleteValue(t)}catch(e){}try{
+n&&"function"==typeof GM_deleteValue&&GM_deleteValue(n)}catch(e){}try{e&&!e.closed&&"function"==typeof e.close&&e.close()}catch(e){}return!0}function Be(){const e=new URLSearchParams(location.search);if("worker"===e.get(i)&&e.get(s))return{isWorker:!0,channelId:e.get(s)};
+const t=new URLSearchParams(String(location.hash||"").replace(/^#/,""));return"worker"===t.get(i)&&t.get(s)?{isWorker:!0,channelId:t.get(s)}:{isWorker:!1,channelId:""}}function Oe(){if(w.readyPromise)return w.readyPromise;if("function"!=typeof GM_openInTab||"function"!=
+typeof GM_addValueChangeListener||"function"!=typeof GM_removeValueChangeListener||"function"!=typeof GM_setValue)return Promise.reject(new Error("Tampermonkey 后台标签页桥接权限不可用"));Ye();let e=null;const t=new Promise((t,n)=>{let r=null,o=null,a=!1;function c(e,t){if(
+!a){if(a=!0,o&&clearTimeout(o),null!==r)try{GM_removeValueChangeListener(r)}catch(e){}e(t)}}function l(t){if(e&&w.workerHandle===e){w.workerHandle=null;try{e.closed||"function"!=typeof e.close||e.close()}catch(e){}}c(n,t)}try{r=GM_addValueChangeListener(w.readyKey,(e,n,r)=>{
+let i=r;if("string"==typeof r)try{i=JSON.parse(r)}catch(e){return}i&&i.channelId===w.channelId&&(!1!==i.ok?c(t,i):l(new Error(i.error||"Scopus Worker 启动失败")))});const a=new URLSearchParams;a.set(i,"worker"),a.set(s,w.channelId);const u=
+`https://www.scopus.com/pages/home?${a.toString()}#${a.toString()}`;e=GM_openInTab(u,{active:!1,setParent:!0}),w.workerHandle=e,e&&"object"==typeof e&&(e.onclose=()=>{if(w.workerHandle!==e)return;w.workerHandle=null,w.readyPromise=null;try{"function"==typeof GM_deleteValue&&
+GM_deleteValue(w.readyKey)}catch(e){}const t=new Error("Scopus Worker 已关闭");c(n,t),De(t)}),o=setTimeout(()=>l(new Error("Scopus Worker 启动超时")),3e4)}catch(e){l(e)}});return w.readyPromise=t,t.catch(()=>{w.readyPromise===t&&(w.readyPromise=null)}),t}function Ve(e,t=
+45e3,n){const i="object"==typeof e&&null!==e?{email:x(e.email||"").toLowerCase(),orcid:x(e.orcid||""),names:I((Array.isArray(e.names)?e.names:[e.name]).map(x)),affiliation:x(e.affiliation||""),susyScopusId:/^\d+$/.test(String(e.susyScopusId||""))?String(e.susyScopusId):"",
+forGE:Boolean(e.forGE),skipNameFallback:Boolean(e.skipNameFallback)}:{email:"",orcid:"",names:[],affiliation:"",susyScopusId:/^\d+$/.test(String(e||""))?String(e):""};return i.email||i.orcid||i.names.length||i.susyScopusId?(Ye(),new Promise((e,s)=>{if("function"!=
+typeof GM_addValueChangeListener||"function"!=typeof GM_removeValueChangeListener||"function"!=typeof GM_setValue)return void s(new Error("Tampermonkey 后台标签页桥接权限不可用"));const o=Ge(),a=`${r}${w.channelId}_response_${o}`;let c=null,l=null,u=!1,d=!1;const m=()=>p(s,
+n.reason);function p(e,t){u||(u=!0,function(){if(n?.removeEventListener("abort",m),l&&clearTimeout(l),null!==c)try{GM_removeValueChangeListener(c)}catch(e){}try{"function"==typeof GM_deleteValue&&GM_deleteValue(a)}catch(e){}if(w.pending.delete(o),d&&w.requests.delete(o))try{
+qe()}catch(e){}}(),e(t))}try{try{"function"==typeof GM_deleteValue&&GM_deleteValue(a)}catch(e){}c=GM_addValueChangeListener(a,(t,n,r)=>{let i=r;if("string"==typeof r)try{i=JSON.parse(r)}catch(e){return}i&&i.requestId===o&&(i.ok&&"string"==typeof i.payload?p(e,{text:
+i.payload,status:200,finalUrl:`https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(i.authorId||"")}`,method:"same-origin-persistent-worker"}):p(s,new Error(i.error||"Scopus Worker 未返回数据")))}),n?.addEventListener("abort",m,{once:!0}),w.pending.set(o,
+e=>p(s,e)),l=setTimeout(()=>p(s,new Error("Scopus Worker 查询超时")),t),Oe().then(()=>{if(!u){w.requests.set(o,{requestId:o,query:i,authorId:i.susyScopusId,responseKey:a,expiresAt:Date.now()+t}),d=!0;try{qe()}catch(e){p(s,e)}}}).catch(e=>p(s,e))}catch(e){p(s,e)}})):
+Promise.reject(new Error("找不到 Scopus 主页"))}async function Fe(e,t){if("object"==typeof e&&null!==e)return Ve(e,void 0,t);const n=String(e||"").match(/\/api\/authors\/(\d+)/i)?.[1];if(!n)throw new Error("找不到 Scopus 主页");return Ve(n)}function Ue(e){return x(
+e?.message||e||"未知错误").slice(0,220)}async function He(e,t){try{const n=await e;return{ok:!0,data:t(n.text),status:n.status,finalUrl:n.finalUrl}}catch(e){return{ok:!1,data:null,error:Ue(e)}}}function ze(e,t){try{return"function"==typeof GM_getValue?GM_getValue(`${n}${e}`,
+t):t}catch(e){return t}}function We(e,t="",n=""){const r=document.createElement(e);return t&&(r.className=t),""!==n&&(r.textContent=n),r}function Je(e,t){for(const n of t.filter(Boolean))e.appendChild(We("div","ges-line",n))}function Ke(e,t,n="",r=""){const i=We("a",n,e);
+return i.href=t,i.target="_blank",i.rel="noopener noreferrer",r&&(i.title=r),i}async function Ze(e,t){const{text:n}=await Ne(e,Ie,"",0,!0,t),r=L(JSON.parse(n).note_html).querySelector(".reviewer-note-list");if(!r)throw Error("Note 格式异常");r.querySelectorAll("br").forEach(
+e=>e.replaceWith("\n"));for(const e of r.querySelectorAll('a[href^="mailto:" i]')){const t=j(e.getAttribute("href").split("?")[0])[0];t&&!j(e.textContent).includes(t)&&e.append(" "+t+" ")}const i=".reviewer-note-content-detail";return I(J(r,i).map(e=>{const t=
+e.textContent.trim();if(!t)return"";let n=e;for(;n!==r&&1===n.parentElement.querySelectorAll(i).length;)n=n.parentElement;const s=J(n,
+'time, [data-created-at], [class*="created"], [class$="-date"], [class$="-time"], .date, .reviewer-note-header, .reviewer-note-content-header, small').filter(t=>!e.contains(t)),o=[e.dataset.createdAt,n.dataset.createdAt,...s.flatMap(e=>[e.dataset.createdAt,e.dateTime,
+e.title,K(e)])].filter(Boolean).map(e=>q(e.replace(/T(?=\d)/," "))).find(Boolean);return o?"["+ve(o)+"] "+t:t})).join("\n\n")}function Xe(e,t){const n="scopus"===t.mode,r=t.progress||{},i=t.pending||n||"eligible"!==t.decision.code?"":` ${t.decision.scoreCode||""}`;
+e.className=t.pending?"ges-row pending":n?"ges-row":`ges-row ${t.decision.code}${i}`,t.scopusIdentity?.needsReview&&e.classList.add("ges-identity-review"),e.replaceChildren();const s=t.decision.metrics,o=We("td");!t.pending&&n||o.appendChild(We("span",
+`ges-badge ${t.decision.code}`,t.decision.label));const a=We("td");if(n)a.textContent="—";else{const e=Boolean(r.activity||r.history||r.scopus),n=t.decision.score??s.score??0,i=t.decision.scoreCode||s.scoreCode||"score-zero";a.appendChild(We("span",`ges-badge ${i}`,
+`${n} 分${e?"…":""}`))}const c=We("td"),l=_(t.name)||(t.pending?"":"[Unknown]");if(l){c.appendChild(t.urls?.infoLink?Ke(l,t.urls.infoLink,"ges-name-link"):We("strong","",l));const e=t.sources?.ge?.data;if(!n&&e?.noteUrl){const t=We("button","ges-note ms-link");t.type=
+"button",t.title="GE/TE notes",t.setAttribute("aria-label",t.title),t.append(We("i","ms ms-note-add")),t.onclick=()=>async function(e,t){const n=We("dialog","ges-notes"),r=We("button","","关闭"),i=We("div","","正在读取…");r.type="button",r.onclick=()=>n.close(),n.onclose=(
+)=>n.remove(),n.append(r,We("strong","",t+" · GE/TE Notes"),i),document.body.append(n),n.showModal();try{e.noteText??=Ze(e.noteUrl),i.textContent=await e.noteText||"暂无备注"}catch(t){delete e.noteText,i.textContent="读取失败："+Ue(t)}}(e,l),c.append(t)}c.appendChild(We(
+"br"))}const u=We("span","ges-email",t.email),d=We("span","ges-copy-tip");if(u.title="点击复制",u.addEventListener("click",()=>{const e=globalThis.navigator?.clipboard,n=(e,t)=>{d.textContent=e,d.style.color=t,setTimeout(()=>{d.textContent=""},1500)};if(e&&"function"==
+typeof e.writeText)try{Promise.resolve(e.writeText(t.email)).then(()=>n("✓","#1e8e3e")).catch(()=>n("复制失败","#d93025"))}catch(e){n("复制失败","#d93025")}else n("复制失败","#d93025")}),c.append(u,d),s.institution||s.country){const e=We("div","ges-affil");if(
+s.institution){const t=We("span","",s.institution),n="function"==typeof skGetUniv?skGetUniv(s.institution):null;n?.color&&(t.style.backgroundColor=n.color,"#111111"===n.color&&(t.style.color="#fff")),e.appendChild(t)}if(s.country){s.institution&&e.append(" · ");const t=
+"undefined"!=typeof SK_COUNTRY_ZONES&&SK_COUNTRY_ZONES?.get?SK_COUNTRY_ZONES.get(s.country):null;e.appendChild(We("span",t?`ges-country z${t}`:"",s.country))}c.appendChild(e)}const m=We("td"),g=s.geProceedStatus||(null===s.geProceed?"unknown":s.geProceed?"yes":"no"),h=
+`Proceed: ${f[g]||"?"}`,b=s.firstPubYear&&s.latestPubYear&&s.firstPubYear!==s.latestPubYear?`${s.firstPubYear}-${s.latestPubYear}`:s.latestPubYear||s.firstPubYear||"",y=b?` · ${b}`:"",w="h-index: "+(null===s.hIndex?r.scopus?"…":"?":`${s.hIndex}${y}${r.scopus?"…":""}`),v=
+s.subjectRank===1/0?"∞":s.subjectRank,S=null==s.subjectPercentage?"":`,${s.subjectPercentage.toFixed(0)}%`,k=`${s.subjectName}: #${null===v?r.scopus?"…":"?":`${v}${r.scopus?"…":""}`}${S}`,I=(p[s.scopusMatchSource]||"")+(s.multiScopusPicked>1?
+`，共 ${s.multiScopusPicked} 份档案，取 h-index 最高者`:""),x=[[w,s.hardGateFailures?.hIndex,null===s.hIndex,s.scopusProfile,I],[k,s.hardGateFailures?.subject||s.hardGateFailures?.subjectPercentage,null===s.subjectRank||s.subjectPercentageUnknown,"",""]];n||x.unshift([h,
+s.hardGateFailures?.proceed,"unknown"===g,"",""]);for(const[e,t,n,r,i]of x){const s=We("div","ges-line"+(t?" ges-fail":n?" ges-unknown":""));r?s.appendChild(Ke(e,r,"ges-gate-link",i)):s.textContent=e,m.appendChild(s)}const j=We("td","ges-subjects");s.subjects.length?(
+s.subjectDetails?.length?s.subjectDetails:s.subjects.map(e=>({name:e}))).slice(0,5).forEach((e,t)=>{const n=he(e.count,s.scopusDocumentCount),r=e.count>0?` (${e.count}${null===n?"":`, ${n.toFixed(0)}%`})`:"",i=We("div","ges-line",`#${t+1} ${e.name}${r}`);t+1===
+s.subjectRank&&(i.style.fontWeight="bold"),j.appendChild(i)}):j.textContent=r.scopus?"…":"—";const E=We("td");if("scopus"===t.mode)E.textContent="—";else{const e=Boolean(r.activity),t=e?"…":"",n=null===s.submissionsPastThreeYears?e?"…":"?":
+`${s.submissionsPastThreeYears>0?Math.round(100*s.rejectionRate):0}% (${s.rejectedPastThreeYears}/${s.submissionsPastThreeYears})${t}`,i=null===s.reviewPastYearInvitations?e?"…":`? (${s.reviewPastYear}/?)`:`${s.reviewPastYearInvitations>0?Math.round(100*
+s.reviewPastYearRate):0}% (${s.reviewPastYear}/${s.reviewPastYearInvitations})${t}`,o=We("span","ges-submissions",`近3年投稿 ${s.submissionsByYear?s.submissionsByYear.map(e=>e.count).join(" | ")+t:e?"… | … | …":"? | ? | ?"}`);o.title=s.submissionsByYear?[
+"从左到右: 最近到最远",...s.submissionsByYear.map(e=>`${e.year}年: ${e.count}篇`),`近3年合计: ${s.submissionsPastThreeYears}篇`].join("\n"):e?"逐年投稿数据查询中（从左到右: 最近到最远）":"缺少逐年投稿数据（从左到右: 最近到最远）";const a=We("div","ges-line"+(
+s.hardGateFailures?.rejectionRate?" ges-fail":""));a.append(o,` · 拒稿率: ${n}`),E.appendChild(a),Je(E,[`近1年审稿同意率: ${i}`,`来信 ${s.recentMails}${t}${s.latestMail?` · ${s.latestMail}`:""}`])}const P=We("td");if("scopus"===t.mode)P.textContent="—";else{const e=Boolean(
+r.history),t=e?"…":"";Je(P,[`GE Invited ${s.attempts}${t} 次`,`accepted ${s.accepted}${t} · interested ${s.interested}${t} · declined ${s.declined}${t}`,s.roles.length?`任职：${s.roles.join(" / ")}${t}`:e?"任职：…":"任职：无"])}const R=We("td");if(
+t.scopusIdentity?.warning&&R.appendChild(We("div","ges-line ges-identity-warning",t.scopusIdentity.warning)),t.pending||!n){for(const e of t.decision.gateReasons||[])R.appendChild(We("div","ges-line "+(t.decision.hardGateFailed?"ges-reason-fail":"ges-reason-review"),e));for(
+const e of t.decision.scoreReasons||[])R.appendChild(We("div","ges-line "+(/-\d+$/.test(e)?"ges-reason-minus":"ges-reason-plus"),e));Je(R,s.notes||(t.decision.gateReasons||t.decision.scoreReasons?[]:t.decision.reasons))}else if(Je(R,s.notes||[]),s.ethicsCards?.length&&
+R.appendChild(We("div","ges-line ges-reason-fail",`Ethics ${s.ethicsCards.join("/")} Card`)),s.subjectPercentageReason){const e=s.hardGateFailures?.subjectPercentage?"ges-reason-fail":"ges-reason-review";R.appendChild(We("div",`ges-line ${e}`,s.subjectPercentageReason))}for(
+const e of s.tips||[])R.append(We("div","ges-line ges-reason-review","提示："+e));e.append(o,a,c,m,j,E,P,R)}function Qe(e=1/0,t=1/0,n=1e3){if(e===1/0&&t===1/0)return e=>Promise.resolve().then(e);const r=Math.max(1,Math.floor(v(e,1))),i=t===1/0?1/0:Math.max(1,Math.floor(v(t,
+1))),s=Math.max(1,Math.floor(v(n,1e3))),o=[],a=[];let c=0,l=null;function u(){null!==l&&(clearTimeout(l),l=null);const e=Date.now();for(;a.length&&a[0]<=e-s;)a.shift();for(;o.length&&c<r&&a.length<i;){const e=o.shift();a.push(Date.now()),c+=1,Promise.resolve().then(
+e.task).then(e.resolve,e.reject).finally(()=>{c-=1,u()})}o.length&&c<r&&a.length>=i&&(l=setTimeout(u,Math.max(1,a[0]+s-Date.now())))}return e=>new Promise((t,n)=>{o.push({task:e,resolve:t,reject:n}),u()})}function et(e){if(t("#ges-panel").length)return;t(
+"#ges-style").length||t('<style id="ges-style">').text("#ges-panel{margin-top:1.25rem;color:inherit}#ges-panel *{box-sizing:border-box}#ges-panel>legend{position:relative}#ges-wide{position:absolute;top:50%;right:.25rem;transform:translateY(-50%);padding:.125rem .25rem;\
+border:0;border-radius:4px;background:none;color:inherit;opacity:.72;cursor:pointer}#ges-wide:hover{opacity:1;background:rgba(0,0,0,.08)}#ges-wide svg{display:block;width:1.375rem;height:1.375rem}#ges-panel.is-wide #ges-wide path{transform:scaleX(-1);transform-box:fill-box;\
+transform-origin:center}#container:has(#ges-panel.is-wide){max-width:none}.ges-field label{display:block;font-weight:650;margin-bottom:.32rem}.ges-field input,.ges-field textarea,#ges-mode{width:100%;border:1px solid #aeb7c2;border-radius:5px;padding:.5rem .6rem;\
+background:#fff;color:#17212b}.ges-field textarea{min-height:5.5rem;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;line-height:1.4}.ges-params{margin-top:.6rem}.ges-params summary{cursor:pointer;font-weight:650;user-select:none}\
+.ges-param-section{margin-top:.5rem;padding:.55rem .7rem;border:1px solid #d8e0e8;border-radius:6px;background:#f8fafc}.ges-param-head{display:flex;align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap;margin-bottom:.42rem}\
+.ges-param-title{font-weight:700;font-size:.83rem;color:#1e293b}.ges-param-sub{font-weight:400;font-size:.76rem;color:#64748b;margin-left:.35rem}.ges-gate-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.42rem 1rem}.ges-gate-item{display:inline-flex;\
+align-items:center;gap:.28rem;font-size:.81rem;color:#1e293b;white-space:nowrap}.ges-gate-item label{display:inline !important;margin:0 !important;font-weight:600;font-size:.81rem;line-height:1.25;color:#1e293b}.ges-rule-grid{display:grid;\
+grid-template-columns:repeat(auto-fit,minmax(24.5rem,1fr));gap:.34rem .6rem}.ges-rule-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.26rem .5rem;border:1px solid #e2e8f0;border-radius:5px;background:#fff;font-size:.81rem;\
+line-height:1.28}.ges-rule-label{color:#1e293b;min-width:0}.ges-rule-note{color:#64748b;font-size:.75rem;margin-left:.22rem}.ges-rule-ctrl{display:inline-flex;align-items:center;gap:.32rem;white-space:nowrap;flex-shrink:0;margin-left:auto;color:#334155;font-size:.79rem}\
+#ges-panel input.ges-num{display:inline-block !important;width:3.05rem !important;min-width:0 !important;height:1.5rem !important;min-height:0 !important;margin:0 !important;padding:.08rem .24rem !important;border:1px solid #aeb7c2 !important;border-radius:4px !important;\
+background:#fff !important;color:#17212b !important;font-size:.8rem !important;font-weight:650 !important;line-height:1.2 !important;text-align:center !important;vertical-align:middle !important;box-shadow:none !important}\
+#ges-panel input.ges-num.is-wide{width:3.55rem !important}#ges-panel input.ges-num.is-pts{width:2.55rem !important;font-weight:750 !important}#ges-panel input.ges-num.is-text{width:8.6rem !important;text-align:left !important;padding:0 .38rem !important}\
+.ges-rule-pts{display:inline-flex;align-items:center;gap:.18rem;font-weight:750;white-space:nowrap;padding-left:.36rem;border-left:1px solid #e2e8f0}.ges-rule-row.no-cond .ges-rule-pts{padding-left:0;border-left:0}.ges-rule-pts.is-plus{color:#087f5b}\
+.ges-rule-pts.is-minus{color:#b42318}.ges-btn-sm{padding:.18rem .52rem !important;font-size:.76rem;line-height:1.25}.ges-actions{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;margin-top:1rem}#ges-mode{width:9.5rem !important;min-width:9.5rem;\
+height:2rem !important;padding:.25rem .6rem !important;line-height:1.25rem !important}.ges-btn{appearance:none;border:1px solid #8c98a5;border-radius:5px;padding:.52rem .85rem;background:#fff;color:#23303d;cursor:pointer;font-weight:650}.ges-btn:hover{background:#f0f4f7}\
+.ges-btn.primary{background:#087f5b;border-color:#087f5b;color:#fff}.ges-btn.primary:hover{background:#066b4c}.ges-btn.danger{border-color:#c43d4b;color:#a51f2e}.ges-btn:disabled{opacity:.48;cursor:not-allowed}.ges-status{min-height:1.35rem;color:#495663;font-size:.86rem;\
+margin-left:.25rem}.ges-progress{width:100%;height:.45rem;border-radius:999px;background:#e5e9ee;overflow:hidden;margin-top:.7rem}.ges-progress>span{display:block;height:100%;width:0;background:#087f5b;transition:width .2s ease}.ges-summary{display:flex;align-items:center;\
+gap:.42rem;flex-wrap:wrap;margin:.85rem 0 .6rem}.ges-chip{appearance:none;border:1px solid #cbd5e1;border-radius:999px;padding:.22rem .62rem;font-size:.79rem;font-weight:650;background:#fff;color:#334155;cursor:pointer;line-height:1.3;transition:all .12s ease;\
+margin:0 !important}.ges-chip:hover{background:#f1f5f9;border-color:#94a3b8}.ges-chip.is-active{background:#0f172a;border-color:#0f172a;color:#fff}.ges-chip.is-active.eligible{background:#2b8a3e;border-color:#2b8a3e}.ges-chip.is-active.scopus{background:#3568a8;\
+border-color:#3568a8}.ges-chip.is-active.unsuitable{background:#c92a2a;border-color:#c92a2a}.ges-chip.is-active.review{background:#9c6500;border-color:#9c6500}.ges-chip.is-active.score-high{background:#15803d;border-color:#15803d}\
+.ges-chip.is-active.score-3{background:#0c8599;border-color:#0c8599}.ges-chip.is-active.score-2{background:#1d4ed8;border-color:#1d4ed8}.ges-chip.is-active.score-1{background:#7048e8;border-color:#7048e8}.ges-chip.is-active.score-zero{background:#64748b;\
+border-color:#64748b}.ges-chip.is-active.score-neg{background:#9f1239;border-color:#9f1239}.ges-chip-sep{width:1px;height:1.1rem;background:#cbd5e1;margin:0 .15rem}.ges-table-wrap{width:100%;overflow:auto;border:1px solid #d5dbe2;border-radius:7px}.ges-table{width:100%;\
+min-width:80rem;table-layout:fixed;border-collapse:collapse;background:#fff;color:#202a34}.ges-table tr[hidden]{display:none !important}.ges-table th{position:sticky;top:0;z-index:1;background:#eef2f5;color:#33404d;text-align:left;font-size:.78rem}\
+.ges-table th,.ges-table td{border-bottom:1px solid #e2e6ea;padding:.65rem .7rem;vertical-align:top}.ges-table td{font-size:.82rem;line-height:1.4}.ges-table th:nth-child(1){width:4.6rem}.ges-table th:nth-child(2){width:4.2rem}.ges-table th:nth-child(3){width:11.5rem}\
+.ges-table th:nth-child(4){width:11rem}.ges-table th:nth-child(5){width:12.8rem}.ges-table th:nth-child(6){width:13.9rem}.ges-table th:nth-child(7){width:13.2rem}.ges-table th:nth-child(8){width:8.8rem}.ges-row.review{background:#fffaf0}\
+.ges-row.eligible.score-high{background:#eefaf3}.ges-row.eligible.score-3{background:#f2fbfd}.ges-row.ges-identity-review{background:#fffaf0}.ges-badge{display:inline-block;border-radius:999px;padding:.25rem .6rem;color:#fff;font-size:.78rem;font-weight:750;\
+white-space:nowrap}.ges-badge.eligible{background:#2b8a3e}.ges-badge.score-high{background:#15803d}.ges-badge.score-3{background:#0c8599}.ges-badge.score-2{background:#1d4ed8}.ges-badge.score-1{background:#7048e8}.ges-badge.score-zero{background:#64748b}\
+.ges-badge.score-neg{background:#9f1239}.ges-badge.scopus{background:#3568a8}.ges-badge.unsuitable{background:#c92a2a}.ges-badge.review{background:#9c6500}.ges-badge.pending{background:#94a3b8}.ges-reason-fail{color:#a40e21;font-weight:700}.ges-reason-review{color:#8a4b08;\
+font-weight:650}.ges-reason-plus{color:#087f5b;font-weight:650}.ges-reason-minus{color:#b42318;font-weight:650}.ges-affil{margin-top:.24rem;font-size:.76rem;color:#475569;line-height:1.35;overflow-wrap:anywhere}.ges-country.z1{background:#dcfce7;color:#15803d}\
+.ges-country.z2{background:#ffedd5;color:#c2410c}.ges-country.z3{background:#fee2e2;color:#b91c1c}.ges-row.pending{background:#f7f9fb}.ges-email{display:inline-block;overflow-wrap:anywhere;color:#1a73e8;margin-top:.14rem;line-height:1.1;cursor:pointer;\
+border-bottom:1px dashed #1a73e8}.ges-email:hover{color:#1557b0}.ges-copy-tip{color:#888;margin-left:.35rem;font-size:.76rem;font-weight:normal;white-space:nowrap}.ges-subjects .ges-line{white-space:normal;overflow-wrap:anywhere}.ges-name-link{font-weight:700;color:#111827;\
+text-decoration:underline;text-decoration-color:#94a3b8;text-underline-offset:2px}.ges-name-link:hover{color:#1a73e8;text-decoration-color:#1a73e8}.ges-note.ms-link{margin-left:.35rem;padding:.12rem .3rem;border:0;border-radius:4px;color:#935400;background:#ffedb5;\
+cursor:pointer}.ges-note.ms-link:hover{background:#ffda73}dialog.ges-notes{width:min(32rem,90vw);max-height:65vh;padding:1rem;border:0;border-radius:8px;overflow-wrap:anywhere}.ges-notes::backdrop{background:#0005}.ges-notes button{float:right;cursor:pointer;color:#1d4ed8}\
+.ges-notes div{white-space:pre-wrap;margin-top:.8rem}.ges-gate-link{color:inherit;text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:2px}.ges-gate-link:hover{opacity:.78}.ges-line+.ges-line{margin-top:.18rem}.ges-fail{color:#a40e21;\
+background:#ffe4e8;border-left:3px solid #c81e32;border-radius:3px;padding:.12rem .35rem;font-weight:750}.ges-unknown{color:#7a5b16;background:#fff5d6;border-left:3px solid #a77c20;border-radius:3px;padding:.12rem .35rem;font-weight:750}.ges-identity-warning{color:#8a4b08;\
+background:#fff1cc;border-left:3px solid #b36b00;border-radius:3px;padding:.18rem .35rem;font-weight:750}.ges-loading td{color:#687481;font-style:italic}").appendTo(document.head);const r=t('<fieldset id="ges-panel">').html('<legend>\
+GE Invitation Screening<button type="button" id="ges-wide" title="宽屏模式"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="1.75" y="4.25" width="16.5" height="11.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>\
+<path d="M4.5 10 7.5 7v6z"/><path d="M15.5 10 12.5 7v6z"/></svg></button></legend><div class="ges-field"><label for="ges-emails">邮箱</label><textarea id="ges-emails" spellcheck="false" placeholder="scholar1@university.edu"></textarea></div><details class="ges-params">\
+<summary>参数与评分规则</summary><div class="ges-param-section"><div class="ges-param-head"><div class="ges-param-title">硬性门槛<span class="ges-param-sub">任一不达标判「不合适」；Full 模式另要求 GE 可 Proceed、无 Ethics Card</span></div>\
+<button type="button" class="ges-btn ges-btn-sm" id="ges-reset-params">恢复默认参数</button></div><div class="ges-gate-bar"><div class="ges-gate-item"><label for="ges-min-h">最低 h-index ≥</label><input id="ges-min-h" class="ges-num" type="number" min="0" max="500"></div>\
+<div class="ges-gate-item"><label for="ges-subject">Scopus 学科</label><input id="ges-subject" class="ges-num is-text" type="text" placeholder="Mathematics"></div><div class="ges-gate-item"><label for="ges-subject-rank">学科排名 ≤ #</label>\
+<input id="ges-subject-rank" class="ges-num" type="number" min="1" max="50"></div><div class="ges-gate-item"><label for="ges-min-subject-percentage">学科比例 ≥</label><input id="ges-min-subject-percentage" class="ges-num" type="number" min="0" max="100" step="any">%</div>\
+<div class="ges-gate-item"><label for="ges-max-reject-rate">近3年拒稿率 ≤</label><input id="ges-max-reject-rate" class="ges-num" type="number" min="0" max="100">%<span class="ges-rule-note">\
+(仅当 ≥ <input id="ges-min-reject-subs" class="ges-num" type="number" min="1" max="500"> 篇时)</span></div></div></div><div class="ges-param-section"><div class="ges-param-head"><div class="ges-param-title">评分规则<span class="ges-param-sub">\
+仅 Full 模式生效；右侧填条件与分值，分值填 0 即关闭该项</span></div></div><div class="ges-rule-grid"><div class="ges-rule-row"><div class="ges-rule-label"><b>近期投稿</b><span class="ges-rule-note">不含撤稿</span></div>\
+<div class="ges-rule-ctrl" title="1-3月统计前三个自然年，4-12月统计当年及前两年"><span>3年 ≥ <input id="ges-min-sub-three-years" class="ges-num" type="number" min="1" max="500"> 篇</span><span class="ges-rule-pts is-plus">\
 +<input id="ges-score-sub" class="ges-num is-pts" type="number" min="0" max="10">分</span></div></div><div class="ges-rule-row"><div class="ges-rule-label"><b>近期审稿</b></div><div class="ges-rule-ctrl"><span>\
 1年 ≥ <input id="ges-min-rev-count" class="ges-num" type="number" min="1" max="500"> 篇 &amp; 同意率 ≥ <input id="ges-min-rev-rate" class="ges-num" type="number" min="0" max="100">%</span><span class="ges-rule-pts is-plus">\
 +<input id="ges-score-rev" class="ges-num is-pts" type="number" min="0" max="10">分</span></div></div><div class="ges-rule-row"><div class="ges-rule-label"><b>近期学者来信</b></div><div class="ges-rule-ctrl" title="修改统计天数需重新点击开始筛选生效"><span>\
@@ -5917,107 +6308,271 @@ text-decoration-color:currentColor;text-underline-offset:2px}.ges-gate-link:hove
 <button type="button" class="ges-btn primary" id="ges-start">开始筛选</button><button type="button" class="ges-btn danger" id="ges-stop" disabled>停止</button><button type="button" class="ges-btn" id="ges-export" disabled>导出 CSV</button>\
 <span class="ges-status" id="ges-status" role="status" aria-live="polite">待输入</span></div><div class="ges-progress" aria-hidden="true"><span id="ges-progress-bar"></span></div><div class="ges-summary" id="ges-summary"></div><div class="ges-table-wrap">\
 <table class="ges-table"><thead><tr><th>硬性</th><th>评分</th><th>候选人</th><th>硬门槛</th><th>Scopus Subject Areas</th><th>MDPI 活动</th><th>GE Invitation / 任职</th><th>原因</th></tr></thead><tbody id="ges-results"><tr class="ges-loading"><td colspan="8">尚未筛选</td>\
-</tr></tbody></table></div>').insertAfter(n),r=[["#ges-min-h","minimumHIndex"],["#ges-subject","subjectName"],["#ges-subject-rank","maximumSubjectRank"],["#ges-min-subject-percentage","minimumSubjectPercentage"],["#ges-max-reject-rate","maximumRejectionRate"],[
+</tr></tbody></table></div>').insertAfter(e),i=[["#ges-min-h","minimumHIndex"],["#ges-subject","subjectName"],["#ges-subject-rank","maximumSubjectRank"],["#ges-min-subject-percentage","minimumSubjectPercentage"],["#ges-max-reject-rate","maximumRejectionRate"],[
 "#ges-min-reject-subs","minimumRejectionRateSubmissions"],["#ges-min-sub-three-years","minimumSubmissionsPastThreeYears"],["#ges-score-sub","submissionScore"],["#ges-min-rev-count","minimumReviewsPastYear"],["#ges-min-rev-rate","minimumReviewAcceptRate"],["#ges-score-rev",
 "reviewScore"],["#ges-score-ge-role","geRoleScore"],["#ges-score-ge-interest","geInterestScore"],["#ges-mail-days","mailLookbackDays"],["#ges-min-mails","minimumRecentMails"],["#ges-score-mail","recentMailScore"],["#ges-inactive-pub-years","inactivePubYears"],[
-"#ges-penalty-inactive-pub","inactivePubPenalty"],["#ges-invite-limit","inactiveInviteLimit"],["#ges-penalty-invite","inactiveInvitePenalty"]];function i(e){for(const[t,n]of r)s.find(t).val(e[n])}function a(){const e={queryMode:s.find("#ges-mode").val()||""};for(const[t,
-n]of r)e[n]=s.find(t).val();return J(e)}function c(e){for(const[,n]of r)try{"function"==typeof GM_setValue&&GM_setValue(`${t}${n}`,e[n])}catch(e){}}const l=J({minimumHIndex:be("minimumHIndex",p.minimumHIndex),subjectName:be("subjectName",p.subjectName),maximumSubjectRank:be(
-"maximumSubjectRank",be("maximumMathRank",p.maximumSubjectRank)),minimumSubjectPercentage:be("minimumSubjectPercentage",p.minimumSubjectPercentage),maximumRejectionRate:be("maximumRejectionRate",p.maximumRejectionRate),minimumRejectionRateSubmissions:be(
-"minimumRejectionRateSubmissions",p.minimumRejectionRateSubmissions),minimumSubmissionsPastThreeYears:be("minimumSubmissionsPastThreeYears",be("minimumSubmissionsPastYear",p.minimumSubmissionsPastThreeYears)),submissionScore:be("submissionScore",p.submissionScore),
-minimumReviewsPastYear:be("minimumReviewsPastYear",p.minimumReviewsPastYear),minimumReviewAcceptRate:be("minimumReviewAcceptRate",p.minimumReviewAcceptRate),reviewScore:be("reviewScore",p.reviewScore),geRoleScore:be("geRoleScore",p.geRoleScore),geInterestScore:be(
-"geInterestScore",p.geInterestScore),mailLookbackDays:be("mailLookbackDays",p.mailLookbackDays),minimumRecentMails:be("minimumRecentMails",p.minimumRecentMails),recentMailScore:be("recentMailScore",p.recentMailScore),inactivePubYears:be("inactivePubYears",
-p.inactivePubYears),inactivePubPenalty:be("inactivePubPenalty",p.inactivePubPenalty),inactiveInviteLimit:be("inactiveInviteLimit",p.inactiveInviteLimit),inactiveInvitePenalty:be("inactiveInvitePenalty",p.inactiveInvitePenalty)});s.find("#ges-mode").val(""),i(l);const u={
-running:!1,cancelRequested:!1,results:[],resultByEmail:new Map,rowByEmail:new Map,completed:0,total:0,filterVerdict:null,filterScore:null},g=s.find("#ges-start"),h=s.find("#ges-stop"),b=s.find("#ges-export"),y=s.find("#ges-status"),w=s.find("#ges-progress-bar"),v=s.find(
-"#ges-results"),x=s.find("#ges-summary"),I=s.find("#ges-emails");function P(e=""){const t=u.total?Math.round(u.completed/u.total*100):0;w.css("width",`${t}%`),y.text(e||(u.running?`处理中：${u.completed}/${u.total}`:`已完成：${u.completed}/${u.total}`))}function k(){const e=
-null!==u.filterVerdict||null!==u.filterScore;for(const[t,n]of u.rowByEmail.entries()){if(!e){n.hidden=!1;continue}const s=u.resultByEmail.get(t);if(!s||s.pending){n.hidden=!0;continue}const r=null===u.filterVerdict||s.decision.code===u.filterVerdict,i=null===u.filterScore||
-s.decision.score===u.filterScore;n.hidden=!(r&&i)}}function j(e,t,n,s){const r=ye("button",`ges-chip${n?` ${n}`:""}${t?" is-active":""}`,e);return r.type="button",r.addEventListener("click",s),r}function R(){if(x.empty(),!u.results.length)return;const e={};for(
-const t of u.results){const n=t.decision.code;e[n]=(e[n]||0)+1}null===u.filterVerdict||e[u.filterVerdict]||(u.filterVerdict=null);const t=new Map;for(const e of u.results){if("scopus"===e.mode)continue;if(null!==u.filterVerdict&&e.decision.code!==u.filterVerdict)continue;
-const n=e.decision.score;Number.isInteger(n)&&t.set(n,(t.get(n)||0)+1)}null===u.filterScore||t.has(u.filterScore)||(u.filterScore=null);const n=null===u.filterVerdict&&null===u.filterScore;x.append(j(`全部 ${u.results.length}`,n,"",()=>{u.filterVerdict=null,u.filterScore=
-null,R(),k()}));for(const t of["eligible","scopus","unsuitable","review"])e[t]&&x.append(j(`${f[t].label} ${e[t]}`,u.filterVerdict===t,t,()=>{u.filterVerdict=u.filterVerdict===t?null:t,R(),k()}));if(t.size){x.append(ye("span","ges-chip-sep"));for(const e of Array.from(
-t.keys()).sort((e,t)=>t-e))x.append(j(`${e} 分 ${t.get(e)}`,u.filterScore===e,Q(e),()=>{u.filterScore=u.filterScore===e?null:e,R(),k()}))}}function $(e){if(!u.running&&u.results.length){for(const t of u.results){if(!t.sources||!Object.keys(t.sources).length)continue;
-t.decision="scopus"===t.mode?ne(t.sources.scopus,e,t.sources.info):te({email:t.email,sources:t.sources},e);const n=u.rowByEmail.get(t.email);n&&Se(n,t)}R(),k()}}g.on("click",async function(){if(u.running)return;const e=a();if(i(e),!e.queryMode)return y.text(
-"请选择 Only H-index 或 Full record。"),void s.find("#ges-mode").trigger("focus");const t=function(e){const t=new Set,n=[];for(const s of String(e||"").match(m)||[]){const e=s.toLowerCase();t.has(e)||(t.add(e),n.push(e))}return{valid:n,ordered:n.map(e=>({value:e}))}}(I.val(
-));if(!t.valid.length)return y.text("请至少输入一个邮箱。"),void I.trigger("focus");c(e),u.running=!0,me().catch(()=>{}),u.cancelRequested=!1,u.filterVerdict=null,u.filterScore=null,u.results=[],u.resultByEmail.clear(),u.rowByEmail.clear(),u.completed=0,u.total=
-t.valid.length,v.empty(),x.empty(),g.add(b).prop("disabled",!0),h.prop("disabled",!1);for(const e of t.ordered){const t=ye("tr","ges-loading"),n=ye("td","",`正在查询 ${e.value} …`);n.colSpan=8,t.appendChild(n),v.append(t),u.rowByEmail.set(e.value,t)}R(),P(
-`开始查询：${u.completed}/${u.total}`);const n=new Promise((e,t)=>{u.stop=()=>t(new Error("已停止"))});n.catch(()=>{});const r=e=>t=>Promise.race([e(()=>{if(u.cancelRequested)throw new Error("已停止");return t()}),n]),l={mdpi:r(xe(o)),ge:r(xe(1,1,2300)),reviewer:r(xe(1,1,
-1200)),scopus:r(xe(15,15))};await Promise.all(t.valid.map(async t=>{if(u.cancelRequested)return;let n;try{n=await async function(e,t,n={},s=null){const r=n.mdpi||(e=>Promise.resolve().then(e)),i=n.ge||r,a=n.reviewer||r,o=n.scopus||(e=>Promise.resolve().then(e)),c="scopus"===
-t.queryMode?"scopus":"full",l="scopus"===c?["info","scopus"]:["info","ge","reviewer","mail","reviewerHistory","scopus"],u=Object.fromEntries(l.map(e=>[e,{ok:!1,data:null,pending:!0}]));let d=re(e,t);function m(){const n=u.scopus?.data?.authorId||u.ge?.data?.scopusId||
-u.info?.data?.scopusId||u.reviewer?.data?.scopusId||null,s=u.info?.data?.reviewerId||u.reviewer?.data?.reviewerId||null;d=re(e,t,n,s)}function p(n,r){if(u[n]=r,m(),"function"==typeof s){const n=l.filter(e=>u[e]?.pending),r=l.length-n.length,{metrics:i,info:a,ge:o}=ee(u,t,c),
-m=K(u.scopus)?u.scopus.data:{};try{s({email:e,mode:c,sources:u,urls:d,pending:!0,name:o.name||a.name||m.preferredName||"",progress:{completed:r,total:l.length,pendingKeys:n,scopus:Boolean(u.scopus?.pending),activity:["info","reviewer","reviewerHistory","mail"].some(e=>u[
-e]?.pending),history:["info","ge","mail"].some(e=>u[e]?.pending)},decision:{code:"pending",label:`查询中 ${r}/${l.length}`,score:i.score,scoreCode:i.scoreCode,scoreReasons:i.scoreReasons,gateReasons:[],reasons:[...i.scoreReasons||[],...i.notes||[]],metrics:i},scopusIdentity:
-W(e,[o.name,a.name],u.scopus)})}catch(e){}}return r}const g=(e,t)=>Promise.resolve(t).then(t=>p(e,t)),f=g("info",he(ie(d.info,r),F));if("scopus"===t.queryMode){const n=await f,s={email:e,orcid:n.data?.orcid||"",names:[n.data?.name],affiliation:n.data?.affiliation||"",
-susyScopusId:n.data?.scopusId||""},r=await g("scopus",he(o(()=>ge(s)),e=>z(e)));m();const i=W(e,[n.data?.name],r);return{email:e,name:n.data?.name||r.data?.preferredName||"",mode:"scopus",sources:{info:n,scopus:r},urls:d,decision:ne(r,t,n),scopusIdentity:i}}const h=g("ge",
-he(ie(d.ge,i,"ge",2300),H)),b=g("reviewer",he(ie(d.reviewer,a,"reviewer",1200),O)),y=g("mail",he(r(()=>function(e,t="text/html,application/xhtml+xml"){return new Promise((n,s)=>{const r={method:"GET",url:e,timeout:45e3,anonymous:!1,withCredentials:!0,headers:{Accept:t},
-onload(t){const r=Number(t.status||0);r<200||r>=300?s(new Error(`HTTP ${r||"unknown"}`)):/\/login|\/signin/i.test(t.finalUrl||"")?s(new Error("登录状态已失效")):n({text:t.responseText,status:r,finalUrl:t.finalUrl||e,method:"gm-xmlhttp-request"})},ontimeout(){s(new Error(
-"查询超时"))},onerror(){s(new Error("网络请求失败或被浏览器拦截"))}};try{"function"==typeof GM_xmlhttpRequest?GM_xmlhttpRequest(r):globalThis.GM?.xmlHttpRequest?Promise.resolve(globalThis.GM.xmlHttpRequest(r)).then(r.onload).catch(r.onerror):s(new Error(
-"Tampermonkey 跨域请求权限不可用"))}catch(e){s(e)}})}(d.mail)),U)),w=(async()=>{const t=await f,n=(n=null,s=null,r=!1)=>({email:e,orcid:t.data?.orcid||"",names:[n?.name,t.data?.name],affiliation:n?.affiliation||t.data?.affiliation||"",susyScopusId:n?.scopusId||
-t.data?.scopusId||s?.scopusId||"",skipNameFallback:r}),s=n(null,null,!t.data?.scopusId),r=await he(o(()=>ge(s)),e=>z(e));if(r.ok||"找不到 Scopus 主页"!==r.error)return p("scopus",r);const[i,a]=await Promise.all([h,b]),c=n(i.data,a.data,!1);return Boolean(s.skipNameFallback||
-c.susyScopusId&&c.susyScopusId!==s.susyScopusId||i.data?.name&&S(i.data.name)!==S(t.data?.name)||i.data?.affiliation&&S(i.data.affiliation)!==S(t.data?.affiliation))?p("scopus",await he(o(()=>ge(c)),e=>z(e))):p("scopus",r)})(),v=(async()=>{const n=await f;let s=
-n.data?.reviewerId||null;if(s||(s=(await b).data?.reviewerId||null),!s)return p("reviewerHistory",{ok:!1,data:null,error:"未找到 Reviewer ID"});const i=re(e,t,null,s).reviewerHistory;return g("reviewerHistory",he(ie(i,r),q))})(),[x,I,P,k,j,R]=await Promise.all([f,h,b,y,w,
-v]),$=te({email:e,sources:u},t),M=I.data?.name||x.data?.name||j.data?.preferredName||"",C=W(e,[I.data?.name,x.data?.name],j);return{email:e,name:M,mode:"full",sources:u,urls:d,decision:$,scopusIdentity:C}}(t,e,l,e=>{Se(u.rowByEmail.get(t),e)})}catch(s){n={email:t,name:"",
-mode:e.queryMode,sources:{},urls:{},decision:{code:"review",...f.review,label:"查询失败",reasons:["查询失败"],metrics:ee({},e,e.queryMode).metrics}}}u.resultByEmail.set(t,n),u.results=Array.from(u.resultByEmail.values()),Se(u.rowByEmail.get(t),n),u.completed+=1,R(),k(),P(
-)})),u.results=t.ordered.map(e=>u.resultByEmail.get(e.value)).filter(Boolean),R(),k(),u.running=!1,ue(),g.prop("disabled",!1),h.prop("disabled",!0),b.prop("disabled",0===u.results.length),u.cancelRequested?P(`已停止 ${u.completed}/${u.total}`):P(
-`完成 ${u.completed}/${u.total}`)}),h.on("click",()=>{u.cancelRequested=!0,u.stop?.(),h.prop("disabled",!0),y.text("停止中")}),b.on("click",()=>function(e){const t=`\ufeff${[["Email","Name","Institution","Country","Mode","Verdict","Score","Proceed","h-index",
-"First Pub Year","Latest Pub Year","Subject","Subject Rank","Subject Percentage","Subject Areas","Submissions","Submissions Past Three Years","Submissions By Year (Newest First)","Rejected Past Three Years","Rejection Rate Past Three Years","Reviews Accepted",
-"Review Invitations","Reviews Past Year Accepted","Review Invitations Past Year","Review Acceptance Rate Past Year","Recent Mails","Latest Mail","GE Invitations","GE Accepted","GE Interested","GE Declined","Roles","Reason","Scopus Link","MailsDB Link","SuSy Info Link"],
-...e.map(({email:e,name:t,mode:n,decision:s,scopusIdentity:r,urls:i,sources:a})=>{const o=s.metrics,c=!e||i?.infoLink&&i?.info?null:re(e,p),l=a?.scopus?.data?.authorId||a?.ge?.data?.scopusId||a?.info?.data?.scopusId||a?.reviewer?.data?.scopusId||null,u=i?.scopusProfile||(l?
-`https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(l)}`:"");return[e,t,o.institution||"",o.country||"","scopus"===n?"scopus":"full","scopus"===n?"":s.label,"scopus"===n?"":s.score??"","scopus"===n?"":d[o.geProceedStatus||(null===o.geProceed?"unknown":
-o.geProceed?"yes":"no")]||"?",o.hIndex??"",o.firstPubYear??"",o.latestPubYear??"",o.subjectName,o.subjectRank===1/0?"∞":o.subjectRank??"",null==o.subjectPercentage?"":`${o.subjectPercentage.toFixed(1)}%`,o.subjects.join(" | "),o.submissions,o.submissionsPastThreeYears??"",
-o.submissionsByYear?.map(e=>`${e.year}: ${e.count}`).join(" | ")??"",o.rejectedSubmissions??"",null!==o.rejectionRate&&void 0!==o.rejectionRate?`${Math.round(100*o.rejectionRate)}%`:"",o.reviews,o.reviewInvitations??"",o.reviewPastYear,o.reviewPastYearInvitations??"",null!==
-o.reviewPastYearRate&&void 0!==o.reviewPastYearRate?`${Math.round(100*o.reviewPastYearRate)}%`:"",o.recentMails,o.latestMail||"",o.attempts,o.accepted,o.interested,o.declined,o.roles.join(" | "),[r?.warning,..."scopus"===n?[]:s.reasons].filter(Boolean).join(" | "),u,
-i?.infoLink||c?.infoLink||"",i?.info||c?.info||""]})].map(e=>e.map(e=>{const t=String(e??"");return/[",\r\n]/.test(t)?`"${t.replace(/"/g,'""')}"`:t}).join(",")).join("\r\n")}`,n=document.createElement("a");n.href=URL.createObjectURL(new Blob([t],{type:"text/csv;\
-charset=utf-8"})),n.download=`ge-screening-${se(new Date)}.csv`,n.click(),setTimeout(()=>URL.revokeObjectURL(n.href),1e3)}(u.results)),s.find("#ges-wide").on("click",e=>{e.currentTarget.title=s.toggleClass("is-wide").hasClass("is-wide")?"退出宽屏":"宽屏模式"}),s.find(
-".ges-params").on("change","input",()=>{const e=a();i(e),c(e),$(e)}),s.find("#ges-reset-params").on("click",()=>{const e=J(p);i(e),c(e),$(e)}),s.on("keydown",e=>{"Enter"===e.key&&e.target instanceof HTMLInputElement&&(e.preventDefault(),e.target.dispatchEvent(new Event(
-"change",{bubbles:!0})))})}function Pe(){if(!(Boolean(globalThis.__GE_SCREEN_TEST__)||"susy.mdpi.com"===location.hostname&&"/user/settings"===location.pathname&&"#G"===location.hash))return void e("#ges-panel").remove();if(e("#ges-panel").length)return;e(
-"#left-menu-main-container").remove();let t=e("#ges-anchor")[0];if(t)return void Ie(t);const n=e("fieldset").filter((t,n)=>/Change Susy Theme/i.test(G(e("legend",n)[0])||G(n).slice(0,100)))[0];n&&(t=e('<span id="ges-anchor" hidden>').insertBefore(n)[0],e(n).remove(),Ie(
-t))}const ke="undefined"!=typeof window&&"www.scopus.com"===location.hostname&&de().isWorker;try{if(ke)!function(){const{isWorker:e,channelId:t}=de();if(!e||!t||!/^[a-z0-9-]{20,100}$/i.test(t))return;const s=`${n}${t}_requests`,r=`${n}${t}_ready`,i=`${n}${t}_response_`,a=
-new Set,o=function(){let e="正在连接 Scholar Screening…",t=null,n=null;function s(){document.title!==c&&(document.title=c)}function r(){s();const r=document.body||document.documentElement;if(!r)return;let i=document.getElementById("susy-ge-scopus-worker-notice");if(i)t=
-i.querySelector("#susy-ge-scopus-worker-status");else{i=document.createElement("div"),i.id="susy-ge-scopus-worker-notice",i.setAttribute("role","status"),i.style.cssText="position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;\
-padding:24px;background:#f4f7fa;color:#1f2933;font-family:Segoe UI,Microsoft YaHei,sans-serif;";const e=document.createElement("div");e.style.cssText="width:min(560px,100%);padding:30px 32px;border:1px solid #cbd5df;border-radius:12px;background:#fff;\
-box-shadow:0 12px 36px rgba(15,23,42,.16);text-align:center;";const n=document.createElement("div");n.textContent="Scopus 数据查询正在运行",n.style.cssText="font-size:22px;font-weight:700;margin-bottom:12px;",t=document.createElement("div"),t.id=
-"susy-ge-scopus-worker-status",t.style.cssText="font-size:16px;font-weight:600;color:#0b6b53;margin-bottom:14px;";const s=document.createElement("div");s.textContent=
-"这是 Scholar Screening 自动创建的专用工作页。请勿关闭；任务完成后会自动关闭。您手动打开的其他 Scopus 页面不会受影响。",s.style.cssText="font-size:14px;line-height:1.65;color:#52606d;",e.append(n,t,s),i.appendChild(e),r.appendChild(i)}t&&(t.textContent=e),!n&&document.head&&
-"function"==typeof MutationObserver&&(n=new MutationObserver(s),n.observe(document.head,{childList:!0,subtree:!0,characterData:!0}))}return r(),"loading"===document.readyState&&document.addEventListener("DOMContentLoaded",r,{once:!0}),window.addEventListener("pagehide",(
-)=>n?.disconnect(),{once:!0}),t=>{e=t,r()}}();let u=0;function d(e,t){"function"==typeof GM_setValue&&(GM_setValue(e,t),setTimeout(()=>{try{"function"==typeof GM_deleteValue&&GM_deleteValue(e)}catch(e){}},6e4))}async function m(e,t={}){const n=await fetch(e,{credentials:
+"#ges-penalty-inactive-pub","inactivePubPenalty"],["#ges-invite-limit","inactiveInviteLimit"],["#ges-penalty-invite","inactiveInvitePenalty"]];function s(e){for(const[t,n]of i)r.find(t).val(e[n])}function o(){const e={queryMode:r.find("#ges-mode").val()||""};for(const[t,
+n]of i)e[n]=r.find(t).val();return fe(e)}function a(e){for(const[,t]of i)try{"function"==typeof GM_setValue&&GM_setValue(`${n}${t}`,e[t])}catch(e){}}const l=fe({minimumHIndex:ze("minimumHIndex",h.minimumHIndex),subjectName:ze("subjectName",h.subjectName),maximumSubjectRank:
+ze("maximumSubjectRank",ze("maximumMathRank",h.maximumSubjectRank)),minimumSubjectPercentage:ze("minimumSubjectPercentage",h.minimumSubjectPercentage),maximumRejectionRate:ze("maximumRejectionRate",h.maximumRejectionRate),minimumRejectionRateSubmissions:ze(
+"minimumRejectionRateSubmissions",h.minimumRejectionRateSubmissions),minimumSubmissionsPastThreeYears:ze("minimumSubmissionsPastThreeYears",ze("minimumSubmissionsPastYear",h.minimumSubmissionsPastThreeYears)),submissionScore:ze("submissionScore",h.submissionScore),
+minimumReviewsPastYear:ze("minimumReviewsPastYear",h.minimumReviewsPastYear),minimumReviewAcceptRate:ze("minimumReviewAcceptRate",h.minimumReviewAcceptRate),reviewScore:ze("reviewScore",h.reviewScore),geRoleScore:ze("geRoleScore",h.geRoleScore),geInterestScore:ze(
+"geInterestScore",h.geInterestScore),mailLookbackDays:ze("mailLookbackDays",h.mailLookbackDays),minimumRecentMails:ze("minimumRecentMails",h.minimumRecentMails),recentMailScore:ze("recentMailScore",h.recentMailScore),inactivePubYears:ze("inactivePubYears",
+h.inactivePubYears),inactivePubPenalty:ze("inactivePubPenalty",h.inactivePubPenalty),inactiveInviteLimit:ze("inactiveInviteLimit",h.inactiveInviteLimit),inactiveInvitePenalty:ze("inactiveInvitePenalty",h.inactiveInvitePenalty)});r.find("#ges-mode").val(""),s(l);const d={
+running:!1,cancelRequested:!1,results:[],resultByEmail:new Map,rowByEmail:new Map,completed:0,total:0,filterVerdict:null,filterScore:null},m=r.find("#ges-start"),p=r.find("#ges-stop"),b=r.find("#ges-export"),w=r.find("#ges-status"),v=r.find("#ges-progress-bar"),S=r.find(
+"#ges-results"),k=r.find("#ges-summary"),I=r.find("#ges-emails");function j(e=""){const t=d.total?Math.round(d.completed/d.total*100):0;v.css("width",`${t}%`),w.text(e||(d.running?`处理中：${d.completed}/${d.total}`:`已完成：${d.completed}/${d.total}`))}function E(){const e=
+null!==d.filterVerdict||null!==d.filterScore;for(const[t,n]of d.rowByEmail.entries()){if(!e){n.hidden=!1;continue}const r=d.resultByEmail.get(t);if(!r||r.pending){n.hidden=!0;continue}const i=null===d.filterVerdict||r.decision.code===d.filterVerdict,s=null===d.filterScore||
+r.decision.score===d.filterScore;n.hidden=!(i&&s)}}function P(e,t,n,r){const i=We("button",`ges-chip${n?` ${n}`:""}${t?" is-active":""}`,e);return i.type="button",i.addEventListener("click",r),i}function R(){if(k.empty(),!d.results.length)return;const e={};for(
+const t of d.results){const n=t.decision.code;e[n]=(e[n]||0)+1}null===d.filterVerdict||e[d.filterVerdict]||(d.filterVerdict=null);const t=new Map;for(const e of d.results){if("scopus"===e.mode)continue;if(null!==d.filterVerdict&&e.decision.code!==d.filterVerdict)continue;
+const n=e.decision.score;Number.isInteger(n)&&t.set(n,(t.get(n)||0)+1)}null===d.filterScore||t.has(d.filterScore)||(d.filterScore=null);const n=null===d.filterVerdict&&null===d.filterScore;k.append(P(`全部 ${d.results.length}`,n,"",()=>{d.filterVerdict=null,d.filterScore=
+null,R(),E()}));for(const t of["eligible","scopus","unsuitable","review"])e[t]&&k.append(P(`${y[t].label} ${e[t]}`,d.filterVerdict===t,t,()=>{d.filterVerdict=d.filterVerdict===t?null:t,R(),E()}));if(t.size){k.append(We("span","ges-chip-sep"));for(const e of Array.from(
+t.keys()).sort((e,t)=>t-e))k.append(P(`${e} 分 ${t.get(e)}`,d.filterScore===e,ge(e),()=>{d.filterScore=d.filterScore===e?null:e,R(),E()}))}}function M(e){if(!d.running&&d.results.length){for(const t of d.results){if(!t.sources||!Object.keys(t.sources).length)continue;
+t.decision="scopus"===t.mode?we(t.sources.scopus,e,t.sources.info):ye({email:t.email,sources:t.sources},e);const n=d.rowByEmail.get(t.email);n&&Xe(n,t)}R(),E()}}m.on("click",async function(){if(d.running)return;const e=o();if(s(e),!e.queryMode)return w.text(
+"请选择 Only H-index 或 Full record。"),void r.find("#ges-mode").trigger("focus");const t=function(e){const t=new Set,n=[];for(const r of String(e||"").match(g)||[]){const e=r.toLowerCase();t.has(e)||(t.add(e),n.push(e))}return{valid:n,ordered:n.map(e=>({value:e}))}}(I.val(
+));if(!t.valid.length)return w.text("请至少输入一个邮箱。"),void I.trigger("focus");a(e),d.running=!0,Oe().catch(()=>{}),d.cancelRequested=!1,d.filterVerdict=null,d.filterScore=null,d.results=[],d.resultByEmail.clear(),d.rowByEmail.clear(),d.completed=0,d.total=
+t.valid.length,S.empty(),k.empty(),m.add(b).prop("disabled",!0),p.prop("disabled",!1);for(const e of t.ordered){const t=We("tr","ges-loading"),n=We("td","",`正在查询 ${e.value} …`);n.colSpan=8,t.appendChild(n),S.append(t),d.rowByEmail.set(e.value,t)}R(),j(
+`开始查询：${d.completed}/${d.total}`);const n=new Promise((e,t)=>{d.stop=()=>t(new Error("已停止"))});n.catch(()=>{});const i=e=>t=>Promise.race([e(()=>{if(d.cancelRequested)throw new Error("已停止");return t()}),n]),l={mdpi:i(Qe(c)),ge:i(Ce),reviewer:i(Qe(1,1,u)),scopus:i(
+Qe(15,15))};await Promise.all(t.valid.map(async t=>{if(d.cancelRequested)return;let n;try{n=await async function(e,t,n={},r=null){const i=n.mdpi||(e=>Promise.resolve().then(e)),s=n.ge||Ce,o=n.reviewer||i,a=n.scopus||(e=>Promise.resolve().then(e)),c="scopus"===t.queryMode?
+"scopus":"full",l="scopus"===c?["info","scopus"]:["info","ge","reviewer","mail","reviewerHistory","scopus"],d=Object.fromEntries(l.map(e=>[e,{ok:!1,data:null,pending:!0}]));let m=ke(e,t);function p(){const n=d.scopus?.data?.authorId,r=d.info?.data?.reviewerId||
+d.reviewer?.data?.reviewerId||null;m=ke(e,t,n,r)}async function f(t){const n=e=>He(a(()=>Fe(e)),ue);let r=await n(t);return t.susyScopusId&&"HTTP 404"===r.error&&(r=await n({...t,susyScopusId:""})),!r.ok||Se(r.data.authorId)&&!me(e,t.names,r).needsReview?r:{ok:!1,data:null,
+error:"找不到 Scopus 主页"}}function g(n,i){if(d[n]=i,p(),"function"==typeof r){const n=l.filter(e=>d[e]?.pending),i=l.length-n.length,{metrics:s,info:o,ge:a}=be(d,t,c),u=de(d.scopus)?d.scopus.data:{};try{r({email:e,mode:c,sources:d,urls:m,pending:!0,name:u.preferredName||
+a.name||o.name||"",progress:{completed:i,total:l.length,pendingKeys:n,scopus:Boolean(d.scopus?.pending),activity:["info","reviewer","reviewerHistory","mail"].some(e=>d[e]?.pending),history:["info","ge","mail"].some(e=>d[e]?.pending)},decision:{code:"pending",label:
+`查询中 ${i}/${l.length}`,score:s.score,scoreCode:s.scoreCode,scoreReasons:s.scoreReasons,gateReasons:[],reasons:[...s.scoreReasons||[],...s.notes||[]],metrics:s},scopusIdentity:me(e,[a.name,o.name],d.scopus)})}catch(e){}}return i}const h=(e,t)=>Promise.resolve(t).then(t=>g(
+e,t)),b=h("info",He(Ne(m.info,e=>i(()=>Ie(e))),se));if("scopus"===t.queryMode){const n=await b,r={email:e,orcid:n.data?.orcid||"",names:[n.data?.name],affiliation:n.data?.affiliation||"",susyScopusId:n.data?.scopusId||""},i=await h("scopus",f(r));p();const s=me(e,[
+n.data?.name],i);return{email:e,name:i.data?.preferredName||n.data?.name||"",mode:"scopus",sources:{info:n,scopus:i},urls:m,decision:we(i,t,n),scopusIdentity:s}}const y=h("ge",He(Ne(m.ge,s),oe)),w=h("reviewer",He(Ne(m.reviewer,o,"reviewer",u),ae)),v=h("mail",He(i(()=>Te(
+m.mail)),le)),S=(async()=>{const t=await b,n=(n=null,r=null,i=!1)=>({email:e,orcid:t.data?.orcid||n?.orcid||"",names:[n?.name,t.data?.name],affiliation:n?.affiliation||t.data?.affiliation||"",susyScopusId:n?.scopusId||t.data?.scopusId||r?.scopusId||"",skipNameFallback:i}),r=
+n(null,null,!t.data?.scopusId),i=await f(r);if(i.ok||!["找不到 Scopus 主页","HTTP 404"].includes(i.error))return g("scopus",i);const[s,o]=await Promise.all([y,w]),a=n(s.data,o.data,!1);return Boolean(r.skipNameFallback||a.orcid!==r.orcid||a.susyScopusId&&a.susyScopusId!==
+r.susyScopusId||s.data?.name&&x(s.data.name)!==x(t.data?.name)||s.data?.affiliation&&x(s.data.affiliation)!==x(t.data?.affiliation))?g("scopus",await f(a)):g("scopus",i)})(),k=(async()=>{const n=await b;let r=n.data?.reviewerId||null;if(r||(r=(await w).data?.reviewerId||
+null),!r)return g("reviewerHistory",{ok:!1,data:null,error:"未找到 Reviewer ID"});const s=ke(e,t,null,r).reviewerHistory;return h("reviewerHistory",He(Ne(s,i),ce))})(),[I,j,E,P,R,M]=await Promise.all([b,y,w,v,S,k]),_=ye({email:e,sources:d},t),$=R.data?.preferredName||
+j.data?.name||I.data?.name||"",A=me(e,[j.data?.name,I.data?.name],R);return{email:e,name:$,mode:"full",sources:d,urls:m,decision:_,scopusIdentity:A}}(t,e,l,e=>{Xe(d.rowByEmail.get(t),e)})}catch(r){n={email:t,name:"",mode:e.queryMode,sources:{},urls:{},decision:{code:
+"review",...y.review,label:"查询失败",reasons:["查询失败"],metrics:be({},e,e.queryMode).metrics}}}d.resultByEmail.set(t,n),d.results=Array.from(d.resultByEmail.values()),Xe(d.rowByEmail.get(t),n),d.completed+=1,R(),E(),j()})),d.results=t.ordered.map(e=>d.resultByEmail.get(
+e.value)).filter(Boolean),R(),E(),d.running=!1,Le(),m.prop("disabled",!1),p.prop("disabled",!0),b.prop("disabled",0===d.results.length),d.cancelRequested?j(`已停止 ${d.completed}/${d.total}`):j(`完成 ${d.completed}/${d.total}`)}),p.on("click",()=>{d.cancelRequested=!0,
+d.stop?.(),p.prop("disabled",!0),w.text("停止中")}),b.on("click",()=>function(e){const t=`\ufeff${[["Email","Name","Institution","Country","Mode","Verdict","Score","Proceed","h-index","First Pub Year","Latest Pub Year","Subject","Subject Rank","Subject Percentage",
+"Subject Areas","Submissions","Submissions Past Three Years","Submissions By Year (Newest First)","Rejected Past Three Years","Rejection Rate Past Three Years","Reviews Accepted","Review Invitations","Reviews Past Year Accepted","Review Invitations Past Year",
+"Review Acceptance Rate Past Year","Recent Mails","Latest Mail","GE Invitations","GE Accepted","GE Interested","GE Declined","Roles","Reason","Scopus Link","MailsDB Link","SuSy Info Link"],...e.map(({email:e,name:t,mode:n,decision:r,scopusIdentity:i,urls:s})=>{const o=
+r.metrics,a=!e||s?.infoLink&&s?.info?null:ke(e,h);return[e,t,o.institution||"",o.country||"","scopus"===n?"scopus":"full","scopus"===n?"":r.label,"scopus"===n?"":r.score??"","scopus"===n?"":f[o.geProceedStatus||(null===o.geProceed?"unknown":o.geProceed?"yes":"no")]||"?",
+o.hIndex??"",o.firstPubYear??"",o.latestPubYear??"",o.subjectName,o.subjectRank===1/0?"∞":o.subjectRank??"",null==o.subjectPercentage?"":`${o.subjectPercentage.toFixed(1)}%`,o.subjects.join(" | "),o.submissions,o.submissionsPastThreeYears??"",o.submissionsByYear?.map(e=>
+`${e.year}: ${e.count}`).join(" | ")??"",o.rejectedSubmissions??"",null!==o.rejectionRate&&void 0!==o.rejectionRate?`${Math.round(100*o.rejectionRate)}%`:"",o.reviews,o.reviewInvitations??"",o.reviewPastYear,o.reviewPastYearInvitations??"",null!==o.reviewPastYearRate&&
+void 0!==o.reviewPastYearRate?`${Math.round(100*o.reviewPastYearRate)}%`:"",o.recentMails,o.latestMail||"",o.attempts,o.accepted,o.interested,o.declined,o.roles.join(" | "),[i?.warning,..."scopus"===n?[]:r.reasons].filter(Boolean).join(" | "),o.scopusProfile||"",
+s?.infoLink||a?.infoLink||"",s?.info||a?.info||""]})].map(e=>e.map(e=>{const t=String(e??"");return/[",\r\n]/.test(t)?`"${t.replace(/"/g,'""')}"`:t}).join(",")).join("\r\n")}`,n=document.createElement("a");n.href=URL.createObjectURL(new Blob([t],{type:
+"text/csv;charset=utf-8"})),n.download=`ge-screening-${ve(new Date)}.csv`,n.click(),setTimeout(()=>URL.revokeObjectURL(n.href),1e3)}(d.results)),r.find("#ges-wide").on("click",e=>{e.currentTarget.title=r.toggleClass("is-wide").hasClass("is-wide")?"退出宽屏":"宽屏模式"}),
+r.find(".ges-params").on("change","input",()=>{const e=o();s(e),a(e),M(e)}),r.find("#ges-reset-params").on("click",()=>{const e=fe(h);s(e),a(e),M(e)}),r.on("keydown",e=>{"Enter"===e.key&&e.target instanceof HTMLInputElement&&(e.preventDefault(),e.target.dispatchEvent(
+new Event("change",{bubbles:!0})))})}function tt(){if(!(Boolean(globalThis.__GE_SCREEN_TEST__)||"susy.mdpi.com"===location.hostname&&"/user/settings"===location.pathname&&"#G"===location.hash))return void t("#ges-panel").remove();if(t("#ges-panel").length)return;t(
+"#left-menu-main-container").remove();let e=t("#ges-anchor")[0];if(e)return void et(e);const n=t("fieldset").filter((e,n)=>/Change Susy Theme/i.test(O(t("legend",n)[0])||O(n).slice(0,100)))[0];n&&(e=t('<span id="ges-anchor" hidden>').insertBefore(n)[0],t(n).remove(),et(
+e))}const nt="undefined"!=typeof window&&"https://www.scopus.com"===location.origin&&Be().isWorker;try{if(nt)!function(){const{isWorker:e,channelId:t}=Be();if(!e||!t||!/^[a-z0-9-]{20,100}$/i.test(t))return;const n=`${r}${t}_requests`,i=`${r}${t}_ready`,s=
+`${r}${t}_response_`,o=new Set,a=function(){let e="正在连接 Scholar Screening…",t=null,n=null;function r(){document.title!==d&&(document.title=d)}function i(){r();const i=document.body||document.documentElement;if(!i)return;let s=document.getElementById(
+"susy-ge-scopus-worker-notice");if(s)t=s.querySelector("#susy-ge-scopus-worker-status");else{s=document.createElement("div"),s.id="susy-ge-scopus-worker-notice",s.setAttribute("role","status"),s.style.cssText=
+"position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#f4f7fa;color:#1f2933;font-family:Segoe UI,Microsoft YaHei,sans-serif;";const e=document.createElement("div");e.style.cssText=
+"width:min(560px,100%);padding:30px 32px;border:1px solid #cbd5df;border-radius:12px;background:#fff;box-shadow:0 12px 36px rgba(15,23,42,.16);text-align:center;";const n=document.createElement("div");n.textContent="Scopus 数据查询正在运行",n.style.cssText=
+"font-size:22px;font-weight:700;margin-bottom:12px;",t=document.createElement("div"),t.id="susy-ge-scopus-worker-status",t.style.cssText="font-size:16px;font-weight:600;color:#0b6b53;margin-bottom:14px;";const r=document.createElement("div");r.textContent=
+"这是 Scholar Screening 自动创建的专用工作页。请勿关闭；任务完成后会自动关闭。您手动打开的其他 Scopus 页面不会受影响。",r.style.cssText="font-size:14px;line-height:1.65;color:#52606d;",e.append(n,t,r),s.appendChild(e),i.appendChild(s)}t&&(t.textContent=e),!n&&document.head&&
+"function"==typeof MutationObserver&&(n=new MutationObserver(r),n.observe(document.head,{childList:!0,subtree:!0,characterData:!0}))}return i(),"loading"===document.readyState&&document.addEventListener("DOMContentLoaded",i,{once:!0}),window.addEventListener("pagehide",()=>
+n?.disconnect(),{once:!0}),t=>{e=t,i()}}();let c=0;function l(e,t){"function"==typeof GM_setValue&&(GM_setValue(e,t),setTimeout(()=>{try{"function"==typeof GM_deleteValue&&GM_deleteValue(e)}catch(e){}},6e4))}async function u(e,t={}){const n=await fetch(e,{credentials:
 "include",cache:"no-store",signal:AbortSignal.timeout(2e4),...t,headers:{Accept:"application/json",...t.headers||{}}});if(401===n.status||403===n.status||/\/login|\/signin/i.test(n.url))throw new Error("Scopus 登录状态已失效");if(!n.ok)throw new Error(`HTTP ${n.status}`);
-return n.json()}const p=new Map,g=new Map;let f=null;function h(e,t){if(!e?.profile)return null;const n=e.profile,s=e.metrics||{},r=Array.isArray(e.publications)?e.publications:[],i=r.map(e=>y(e?.pubYear)).filter(Boolean),a="number"==typeof s.hindex||"string"==
-typeof s.hindex&&""!==s.hindex.trim()?Number(s.hindex):NaN,o=n.emailAddress&&"null"!==n.emailAddress?S(n.emailAddress).toLowerCase():"",c=String(e.id||t),u=b(s.documentCount,0),d=[...n.subjectAreas||[]].sort((e,t)=>b(t.documentCount)-b(e.documentCount)).map(e=>({code:
-e.code||"",name:l[e.code]||S(e.code),count:null})).filter(e=>e.name);return{authorId:c,preferredName:S(n.preferredName||""),emailAddress:o,emails:x(o),orcId:S(n.orcId||""),institution:S(n.currentInstitution?.name||""),country:S(n.currentInstitution?.country||""),hIndex:
-Number.isSafeInteger(a)&&a>=0?a:null,documentCount:u,citationCount:b(s.citationCount,0),firstPubYear:i.length&&u>0&&r.length>=u?Math.min(...i):null,latestPubYear:i.length?Math.max(...i):null,subjects:d}}async function w(){f=null;const e=Array.from(g.entries());g.clear();for(
-let t=0;t<e.length;t+=40){const n=e.slice(t,t+40),s=n.map(([e])=>e);try{const e=`query {\n${s.map((e,t)=>`a${t}: author(id: "${e}") { id profile { preferredName emailAddress orcId currentInstitution { name country } subjectAreas { code documentCount } }\
- metrics { hindex documentCount citationCount } publications { pubYear } }`).join("\n")}\n}`,t=await m("https://www.scopus.com/gateway/author-profile-api/author",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:e})}),r=t?.data||{};
-n.forEach(([e,t],n)=>{const s=h(r[`a${n}`],e);p.set(e,s),s?.authorId&&p.set(s.authorId,s);for(const e of t)e.resolve(s)})}catch(e){for(const[,t]of n)for(const n of t)n.reject(e)}}}async function j(e){const t=v((e||[]).map(e=>String(e||"").trim()).filter(e=>/^\d+$/.test(
-e))).slice(0,20);if(!t.length)return[];const n=await Promise.all(t.map(e=>p.has(e)?Promise.resolve(p.get(e)):new Promise((t,n)=>{g.has(e)||g.set(e,[]),g.get(e).push({resolve:t,reject:n}),g.size>=40?(null!==f&&clearTimeout(f),w()):null===f&&(f=setTimeout(w,60))}))),s=new Map;
-for(const e of n)e?.authorId&&!s.has(e.authorId)&&s.set(e.authorId,e);return Array.from(s.values())}async function M(e,t=15){const n=encodeURIComponent(e),s=await m(
-`https://www.scopus.com/api/documents/search/preview?query=${n}&itemcount=${t}&offset=0&sort=plf-f&allauthors=true`).catch(e=>{if(/登录状态已失效/.test(e?.message))throw e;return null});return Array.isArray(s?.items)?s.items:[]}async function C(e,t,n=""){if(!e)return[];
-const s=await m("https://www.scopus.com/gateway/author-search-api/authors/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({authorLastName:e,authorFirstName:t,...n?{affiliation:n}:{},itemCount:15,offset:0,sort:{fieldName:"count",
-sortOrder:"DESC"}})}).catch(e=>{if(/登录状态已失效/.test(e?.message))throw e;return null});return Array.isArray(s?.items)?s.items:[]}const E=new Map;async function A(e){const{requestId:t,query:n,authorId:s,responseKey:r}=e;u+=1,o(`正在查询 Scopus 数据（${u} 项）…`);try{
-const e=await async function(e){const t=S(e?.email||"").toLowerCase(),n=S(e?.orcid||""),s=v((Array.isArray(e?.names)?e.names:[e?.name]).map(S)),r=S(e?.affiliation||""),i=/^\d+$/.test(String(e?.susyScopusId||""))?String(e.susyScopusId):"",a=e=>`"${String(e||"").replace(/"/g,
-"")}"`;if(t||n){const[e,r]=await Promise.all([t?M(`ALL(${a(t)})`,15):[],n?m(`https://www.scopus.com/gateway/author-search-api/authors/orcid/${encodeURIComponent(n)}`).then(e=>e?.items||[]).catch(()=>[]):[]]),i=new Map;for(const t of e)for(const e of t?.authors||[]){const t=
-String(e?.authorId||"");/^\d+$/.test(t)&&i.set(t,(i.get(t)||0)+1)}const o=r.map(e=>String(e?.identifier||"")).filter(e=>/^\d+$/.test(e)),c=Array.from(i.entries()).sort((e,t)=>t[1]-e[1]).map(([e])=>e),l=v([...o,...c]).slice(0,20);if(l.length){const r=await j(l),a=r.filter(
-e=>t&&I(t,e.emailAddress)||n&&e.orcId&&e.orcId.toUpperCase()===n.toUpperCase()||o.includes(e.authorId));if(a.length){const e=$(a),s=!I(t,e.emailAddress)&&(o.includes(e.authorId)||n&&e.orcId.toUpperCase()===n.toUpperCase());return{...e,matchSource:s?"orcid":"email"}}const c=
-r.filter(e=>i.has(e.authorId)&&(s.length>0&&s.some(t=>k(t,e.preferredName))||!s.length&&function(e,t){const n=(x(e)[0]||"").split("@")[0]?.replace(/\+.*/,"").toLowerCase()||"",s=P(t).filter(e=>e.length>=4);return n.length>=4&&s.some(e=>n.includes(e))}(t,e.preferredName)));
-if(c.length)return{...$(c),matchSource:"email"};if(!s.length&&e.length>=2&&r.length>1){const t=r.filter(t=>i.get(t.authorId)===e.length);if(t.length>0&&t.length<r.length)return{...$(t),matchSource:"email"}}}}let o=null;if(i){const[e]=await j([i]);if(e){const n=t&&I(t,
-e.emailAddress),r=s.length>0&&s.some(t=>k(t,e.preferredName));if(!s.length||n||r)return{...e,matchSource:"susy"};o={...e,matchSource:"susy"}}}const c=s[0]||"";if(!e?.skipNameFallback&&c){const{last:e,first:n}=function(e){const t=S(e).replace(
-/^(?:(?:prof|professor|dr|doctor|mr|mrs|ms|miss)\.?\s+)+/i,"").trim();if(!t)return{last:"",first:""};if(t.includes(",")){const[e,...n]=t.split(",");return{last:S(e),first:S(n.join(" "))}}const n=t.split(" ");if(1===n.length)return{last:n[0],first:""};const s=n.length>2&&
-/^(?:van|von|de|del|della|di|da|dos|das|du|le|la|el|al|bin|ibn|st\.?)$/i.test(n[n.length-2])?n.length-2:n.length-1;return{last:n.slice(s).join(" "),first:n.slice(0,s).join(" ")}}(c),i=R(r);if(e){const r=n[0]||"",o=r?`(AUTHOR-NAME(${a(`${e}, ${n}`)}) OR AUTHOR-NAME(${a(
-`${e}, ${r}*`)}))`:`AUTHLASTNAME(${a(e)})`,[c,l,u]=await Promise.all([i?C(e,n,i):[],i?M(`${o} AND AFFIL(${a(i)})`,15):[],C(e,n)]),d=new Set;for(const e of c){const t=[e?.preferredFamilyName,e?.preferredFirstName].filter(Boolean).join(", ");t&&!s.some(e=>k(e,t))||d.add(
-String(e.identifier||""))}for(const e of l)for(const t of e?.authors||[]){const e=t?.preferredName?.full||[t?.preferredName?.last,t?.preferredName?.first].filter(Boolean).join(", ");e&&s.some(t=>k(t,e))&&d.add(String(t.authorId||""))}const m=u.filter(e=>{const t=[
-e?.preferredFamilyName,e?.preferredFirstName].filter(Boolean).join(", ");return!t||s.some(e=>k(e,t))}).map(e=>String(e.identifier||"")),p=v([...d,...m]).filter(e=>/^\d+$/.test(e)).slice(0,15);if(p.length){const e=(await j(p)).filter(e=>s.some(t=>k(t,e.preferredName)));if(
-e.length){const n=e=>(t&&I(t,e.emailAddress)?200:0)+(t&&function(e,t){const n=(x(e)[0]||"").split("@")[1]||"",s=(x(t)[0]||"").split("@")[1]||"";return!(!n||!s||
-/^(gmail|163|126|qq|sina|sohu|yeah|foxmail|outlook|hotmail|live|msn|yahoo|icloud|me|protonmail|proton|aol|mail|yandex|gmx|web|naver|hanmail|daum)\./i.test(n))&&(n===s||n.endsWith(`.${s}`)||s.endsWith(`.${n}`))}(t,e.emailAddress)?60:0)+(d.has(e.authorId)||i&&function(e,t){
-const n=/^(?:of|the|and|for|in|at|de|la|du|des|del|di|da|von|fur|fuer|und|et|university|universidad|universidade|universitatea|universit\S*|institute|department|dept|school|faculty|college|egyetem|academy)$/i,s=e=>P(e).filter(e=>e.length>=3&&!n.test(e)),r=s(e),i=s(t);
-return!(!r.length||!i.length)&&r.some(e=>i.some(t=>e===t||e.length>=5&&t.startsWith(e)||t.length>=5&&e.startsWith(t)))}(i,e.institution)?50:0)+(s.some(t=>P(t).join(" ")===P(e.preferredName).join(" "))?20:0),r=Math.max(...e.map(n));if(r>=50||!i&&1===e.length)return{...$(
-e.filter(e=>n(e)===r)),matchSource:"name-affil"}}}}}if(o)return o;throw new Error("找不到 Scopus 主页")}(n||{susyScopusId:s}),i=e.documentCount>0||e.subjects.length||null!==e.latestPubYear?await function(e){const t=String(e||"").trim();if(!/^\d+$/.test(t)||"function"!=
-typeof skFetchScopusEvalDocuments||"function"!=typeof skExtractScopusSubjects)return Promise.resolve(null);if(E.has(t))return E.get(t);const n=skFetchScopusEvalDocuments(t,15e3).then(e=>{const t=Array.isArray(e?.documentSubjectAreaViewBeans),n=Array.isArray(
-e?.documentYearDataViewBeans);if(!t&&!n)return null;const{docTotal:s,subjectAreas:r}=t?skExtractScopusSubjects(e):{docTotal:0,subjectAreas:[]},i=r.map(e=>({code:e?.code||"",name:l[e?.code]||S(e?.displayName||e?.code),count:b(e?.noOfDocuments,null)})).filter(e=>e.name),a=(n?
-e.documentYearDataViewBeans:[]).filter(e=>null==e?.noOfDocuments||""===e.noOfDocuments||Number(e.noOfDocuments)>0).map(e=>y(e?.code||e?.displayName)).filter(Boolean);return{subjects:i,docCount:s||null,firstPubYear:a.length?Math.min(...a):null,latestPubYear:a.length?Math.max(
-...a):null}}).catch(()=>null).then(e=>(e||E.delete(t),e));return E.set(t,n),n}(e.authorId):null,a=i?.subjects?.length?i.subjects:e.subjects,o=i?.docCount>0?i.docCount:e.documentCount,c=null!=i?.firstPubYear&&null!=e.firstPubYear?Math.min(i.firstPubYear,e.firstPubYear):
-i?.firstPubYear??e.firstPubYear??null,u=null!=i?.latestPubYear&&null!=e.latestPubYear?Math.max(i.latestPubYear,e.latestPubYear):i?.latestPubYear??e.latestPubYear??null;d(r,{requestId:t,authorId:String(e.authorId),ok:!0,payload:JSON.stringify({authorId:e.authorId,hindex:
-e.hIndex,documentCount:o,citationCount:e.citationCount,firstPubYear:c,latestPubYear:u,institution:e.institution,country:e.country,matchSource:e.matchSource,preferredName:{full:e.preferredName},publishedSubjectAreas:a,emailAddresses:e.emails}),completedAt:(
-new Date).toISOString()})}catch(e){d(r,{requestId:t,authorId:String(s||""),ok:!1,error:fe(e),completedAt:(new Date).toISOString()})}finally{u-=1,o(u>0?`正在查询 Scopus 数据（${u} 项）…`:"查询已响应，正在等待原页面完成…")}}function N(e){let t=e;if("string"==typeof e)try{t=
-JSON.parse(e)}catch(e){return}if(Array.isArray(t))for(const e of t){const t=String(e?.requestId||""),n=String(e?.responseKey||""),s=Boolean(e?.query||/^\d+$/.test(String(e?.authorId||"")));!t||a.has(t)||!s||n!==`${i}${t}`||Number(e.expiresAt)&&Number(e.expiresAt)<=Date.now(
-)||(a.add(t),A(e))}}try{if("function"!=typeof GM_getValue||"function"!=typeof GM_setValue||"function"!=typeof GM_addValueChangeListener)throw new Error("Tampermonkey 共享存储权限不可用");GM_addValueChangeListener(s,(e,t,n)=>N(n)),N(GM_getValue(s,[])),GM_setValue(r,{
-channelId:t,ok:!0,workerId:ae(),readyAt:(new Date).toISOString()}),o("已连接，正在等待查询任务…")}catch(e){o("工作页启动失败，请返回 Scholar Screening 页面查看提示。"),"function"==typeof GM_setValue&&GM_setValue(r,{channelId:t,ok:!1,error:fe(e)})}}();else if("undefined"!=
-typeof window&&"undefined"!=typeof document&&("susy.mdpi.com"===location.hostname||globalThis.__GE_SCREEN_TEST__)){const t=()=>{"loading"===document.readyState?document.addEventListener("DOMContentLoaded",Pe,{once:!0}):Pe()};"susy.mdpi.com"===location.hostname&&e(window).on(
-"hashchange",t),t()}}catch(e){console.error("[SuSy GE Invitation Screener] Initialization failed.",e)}}();
+return n.json()}const p=new Map,f=new Map;let g=null;function h(e,t){if(!e?.profile)return null;const n=e.profile,r=e.metrics||{},i=Array.isArray(e.publications)?e.publications:[],s=i.map(e=>S(e?.pubYear)).filter(Boolean),o="number"==typeof r.hindex||"string"==
+typeof r.hindex&&""!==r.hindex.trim()?Number(r.hindex):NaN,a=n.emailAddress&&"null"!==n.emailAddress?x(n.emailAddress).toLowerCase():"",c=String(e.id||"");if(!/^\d+$/.test(c)||c!==t)return null;const l=v(r.documentCount,0),u=[...n.subjectAreas||[]].sort((e,t)=>v(
+t.documentCount)-v(e.documentCount)).map(e=>({code:e.code||"",name:m[e.code]||x(e.code),count:null})).filter(e=>e.name);return{authorId:c,preferredName:x(n.preferredName?.full||n.preferredName||""),emailAddress:a,emails:j(a),orcId:x(n.orcId||""),institution:x(
+n.currentInstitution?.name||""),country:x(n.currentInstitution?.country||""),hIndex:Number.isSafeInteger(o)&&o>=0?o:null,documentCount:l,citationCount:v(r.citationCount,0),firstPubYear:s.length&&l>0&&i.length>=l?Math.min(...s):null,latestPubYear:s.length?Math.max(...s):null,
+subjects:u}}async function b(){g=null;const e=Array.from(f.entries());f.clear();for(let t=0;t<e.length;t+=40){const n=e.slice(t,t+40),r=n.map(([e])=>e);try{const e=`query {\n${r.map((e,t)=>
+`a${t}: author(id: "${e}") { id profile { preferredName emailAddress orcId currentInstitution { name country } subjectAreas { code documentCount } } metrics { hindex documentCount citationCount } publications { pubYear } }`).join("\n")}\n}`,t=await u(
+"https://www.scopus.com/gateway/author-profile-api/author",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:e})}),i=t?.data||{};n.forEach(([e,t],n)=>{const r=h(i[`a${n}`],e);p.set(e,r),r?.authorId&&p.set(r.authorId,r);for(
+const e of t)e.resolve(r)})}catch(e){for(const[,t]of n)for(const n of t)n.reject(e)}}}async function y(e){const t=I((e||[]).map(e=>String(e||"").trim()).filter(e=>/^\d+$/.test(e))).slice(0,20);if(!t.length)return[];const n=await Promise.all(t.map(e=>p.has(e)?Promise.resolve(
+p.get(e)):new Promise((t,n)=>{f.has(e)||f.set(e,[]),f.get(e).push({resolve:t,reject:n}),f.size>=40?(null!==g&&clearTimeout(g),b()):null===g&&(g=setTimeout(b,60))}))),r=new Map;for(const e of n)e?.authorId&&!r.has(e.authorId)&&r.set(e.authorId,e);return Array.from(r.values(
+))}async function w(e,t=15){const n=encodeURIComponent(e),r=await u(`https://www.scopus.com/api/documents/search/preview?query=${n}&itemcount=${t}&offset=0&sort=plf-f&allauthors=true`).catch(e=>{if(/登录状态已失效|429/.test(e?.message))throw e;return null});
+return Array.isArray(r?.items)?r.items:[]}async function k(e,t,n=""){if(!e)return[];const r=await u("https://www.scopus.com/gateway/author-search-api/authors/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({authorLastName:e,
+authorFirstName:t,...n?{affiliation:n}:{},itemCount:15,offset:0,sort:{fieldName:"count",sortOrder:"DESC"}})}).catch(e=>{if(/登录状态已失效|429/.test(e?.message))throw e;return null});return Array.isArray(r?.items)?r.items:[]}const P=new Map;async function _(e){const{
+requestId:t,query:n,authorId:r,responseKey:i}=e;c+=1,a(`正在查询 Scopus 数据（${c} 项）…`);try{const e=await async function(e){const t=x(e?.email||"").toLowerCase(),n=T(e?.orcid),r=I((Array.isArray(e?.names)?e.names:[e?.name]).map(x)),i=x(e?.affiliation||""),s=/^\d+$/.test(
+String(e?.susyScopusId||""))?String(e.susyScopusId):"",o=e=>`"${String(e||"").replace(/"/g,"")}"`,a=e=>r.some(t=>R(t,e.preferredName)),c=(e,t)=>{const n=e.filter(a),r=n.length?n:e;if(!r.length)return null;const[i]=[...r].sort((e,t)=>(t.hIndex??-1)-(e.hIndex??-1)||v(
+t.documentCount)-v(e.documentCount));return{...i,matchSource:t,...r.length>1&&{multiScopusPicked:r.length}}};function l(e){const r=e=>Boolean(t)&&e.emails.includes(t),i=c(e.filter(e=>r(e)||n&&T(e.orcId)===n),"orcid");return i?r(i)?{...i,matchSource:"email"}:i:c(e.filter(e=>
+t&&E(t,e.emailAddress)&&a(e)),"email")}const d=s?[s]:[];if(e.forGE&&s&&!p.has(s)){const e=await u("https://www.scopus.com/api/authors/"+s).catch(e=>{if(/登录|429/.test(e.message))throw e});if(String(e?.authorId)===s){const t=ue(e,s);null!==t.hIndex&&t.preferredName&&p.set(s,
+{...t,emailAddress:t.emails.join(" "),orcId:t.orcid,institution:x(e.latestAffiliatedInstitution?.name||t.institution)})}}if(d.length&&!t&&!n&&!r.length){const[t]=await y(d);if(t&&!e.forGE)return{...t,matchSource:"susy"}}if(t||n){const[e,r]=await Promise.all([t?w(`ALL(${o(
+t)})`,15):[],n?u(`https://www.scopus.com/gateway/author-search-api/authors/orcid/${encodeURIComponent(n)}`).then(e=>e?.items||[]).catch(e=>{if(/登录|429/.test(e.message))throw e;return[]}):[]]),i=new Map;for(const t of e)for(const e of t?.authors||[]){const t=String(
+e?.authorId||"");/^\d+$/.test(t)&&i.set(t,(i.get(t)||0)+1)}const s=r.map(e=>String(e?.identifier||"")).filter(e=>/^\d+$/.test(e)),m=Array.from(i.entries()).sort((e,t)=>t[1]-e[1]).map(([e])=>e),p=await y(I([...d,...s,...m])),f=l(p);if(f)return f;const g=p.filter(n=>i.has(
+n.authorId)&&(a(n)||C(t,n.preferredName))&&(C(t,n.preferredName)||N(t,n.emailAddress)||e.length>=2&&i.get(n.authorId)===e.length));if(g.length)return c(g,"email-doc")}for(const n of e?.skipNameFallback?[]:r.slice(0,2)){const{last:e,first:s}=M(n),u=$(i);if(e){const n=s[0]||
+"",i=n?`(AUTHOR-NAME(${o(`${e}, ${s}`)}) OR AUTHOR-NAME(${o(`${e}, ${n}*`)}))`:`AUTHLASTNAME(${o(e)})`,[m,p,f]=await Promise.all([u?k(e,s,u):[],u?w(`${i} AND AFFIL(${o(u)})`,15):[],k(e,s)]),g=new Set;for(const e of m){const t=[e?.preferredFamilyName,
+e?.preferredFirstName].filter(Boolean).join(", ");t&&!r.some(e=>R(e,t))||g.add(String(e.identifier||""))}for(const e of p)for(const t of e?.authors||[]){const e=t?.preferredName?.full||[t?.preferredName?.last,t?.preferredName?.first].filter(Boolean).join(", ");e&&r.some(t=>
+R(t,e))&&g.add(String(t.authorId||""))}const h=f.filter(e=>{const t=[e?.preferredFamilyName,e?.preferredFirstName].filter(Boolean).join(", ");return!t||r.some(e=>R(e,t))}).map(e=>String(e.identifier||"")),b=I([...g,...h,...d]).filter(e=>/^\d+$/.test(e)),v=await y(b),S=l(v);
+if(S)return S;const x=v.filter(e=>a(e)&&(N(t,e.emailAddress)||u&&A(u,e.institution)||m.some(t=>String(t.identifier)===e.authorId)));if(x.length)return c(x,"name-affil")}}throw new Error("找不到 Scopus 主页")}(n||{susyScopusId:r});let s,o,a;if(n?.forGE){const t=
+JSON.stringify({query:'query { author(id: "'+e.authorId+'") { id profile { subjectAreas { code documentCount } } publications { title pubYear doi authKeywords journals { srcTitle } } } }'}),n=await u("https://www.scopus.com/gateway/author-profile-api/author",{method:"POST",
+body:t,headers:{"Content-Type":"application/json"}}).catch(e=>{if(/登录|429/.test(e.message))throw e}),r=n?.data?.author;if(String(r?.id)===e.authorId){a=h({...r,profile:r.profile||{}},e.authorId);const t=(r.publications||[]).filter(e=>e?.title&&S(e.pubYear)>(
+new Date).getFullYear()-5).slice(0,12);o=I(t.flatMap(e=>Array.isArray(e.authKeywords)?e.authKeywords.map(x):[])).slice(0,6),s=t.map(e=>({title:x(e.title).slice(0,200),year:Number(e.pubYear),doi:e.doi||"",venue:x(e.journals?.[0]?.srcTitle||"")}))}}const c=!n?.forGE&&(
+e.documentCount>0||e.subjects.length||null!==e.latestPubYear)?await function(e){const t=String(e||"").trim();if(!/^\d+$/.test(t)||"function"!=typeof skFetchScopusEvalDocuments||"function"!=typeof skExtractScopusSubjects)return Promise.resolve(null);if(P.has(t))return P.get(
+t);const n=skFetchScopusEvalDocuments(t,15e3).then(e=>{const t=Array.isArray(e?.documentSubjectAreaViewBeans),n=Array.isArray(e?.documentYearDataViewBeans);if(!t&&!n)return null;const{docTotal:r,subjectAreas:i}=t?skExtractScopusSubjects(e):{docTotal:0,subjectAreas:[]},s=
+i.map(e=>({code:e?.code||"",name:m[e?.code]||x(e?.displayName||e?.code),count:v(e?.noOfDocuments,null)})).filter(e=>e.name),o=(n?e.documentYearDataViewBeans:[]).filter(e=>null==e?.noOfDocuments||""===e.noOfDocuments||Number(e.noOfDocuments)>0).map(e=>S(e?.code||
+e?.displayName)).filter(Boolean);return{subjects:s,docCount:r||null,firstPubYear:o.length?Math.min(...o):null,latestPubYear:o.length?Math.max(...o):null}}).catch(()=>null).then(e=>(e||P.delete(t),e));return P.set(t,n),n}(e.authorId):null,d=a?.subjects.length?a.subjects:
+c?.subjects?.length?c.subjects:e.subjects,f=c?.docCount>0?c.docCount:e.documentCount,g=null!=c?.firstPubYear&&null!=e.firstPubYear?Math.min(c.firstPubYear,e.firstPubYear):c?.firstPubYear??e.firstPubYear??null,b=null!=c?.latestPubYear&&null!=e.latestPubYear?Math.max(
+c.latestPubYear,e.latestPubYear):c?.latestPubYear??e.latestPubYear??null;l(i,{requestId:t,authorId:String(e.authorId),ok:!0,payload:JSON.stringify({authorId:e.authorId,hindex:e.hIndex,documentCount:f,citationCount:e.citationCount,firstPubYear:g,latestPubYear:Math.max(b||0,
+a?.latestPubYear||0)||null,orcId:e.orcId,works:s,interests:o,institution:e.institution,country:e.country,matchSource:e.matchSource,multiScopusPicked:e.multiScopusPicked,preferredName:{full:e.preferredName},publishedSubjectAreas:d,emailAddresses:e.emails}),completedAt:(
+new Date).toISOString()})}catch(e){l(i,{requestId:t,authorId:String(r||""),ok:!1,error:Ue(e),completedAt:(new Date).toISOString()})}finally{c-=1,a(c>0?`正在查询 Scopus 数据（${c} 项）…`:"查询已响应，正在等待原页面完成…")}}function G(e){let t=e;if("string"==typeof e)try{t=
+JSON.parse(e)}catch(e){return}if(Array.isArray(t))for(const e of t){const t=String(e?.requestId||""),n=String(e?.responseKey||""),r=Boolean(e?.query||/^\d+$/.test(String(e?.authorId||"")));!t||o.has(t)||!r||n!==`${s}${t}`||Number(e.expiresAt)&&Number(e.expiresAt)<=Date.now(
+)||(o.add(t),_(e))}}try{if("function"!=typeof GM_getValue||"function"!=typeof GM_setValue||"function"!=typeof GM_addValueChangeListener)throw new Error("Tampermonkey 共享存储权限不可用");GM_addValueChangeListener(n,(e,t,n)=>G(n)),G(GM_getValue(n,[])),GM_setValue(i,{
+channelId:t,ok:!0,workerId:Ge(),readyAt:(new Date).toISOString()}),a("已连接，正在等待查询任务…")}catch(e){a("工作页启动失败，请返回 Scholar Screening 页面查看提示。"),"function"==typeof GM_setValue&&GM_setValue(i,{channelId:t,ok:!1,error:Ue(e)})}}();else if("undefined"!=
+typeof window&&"undefined"!=typeof document&&(location.origin===e||globalThis.__GE_SCREEN_TEST__)){if(location.origin===e&&function(){const t=e,n=e=>{if(!/^[1-9]\d*$/.test(String(e)))throw Error("invalid ID");return String(e)},r=e=>x(e).normalize("NFKC").toLowerCase(),i=Qe(
+4),s=async(e,n=Ie,r)=>{if(!e.startsWith("/special_issue_pending/list")&&!e.startsWith("/present/editor/create?"))throw Error("invalid route");return L((await Ne(t+e,n,"",0,!0,r)).text)},o=new Map,a=new Set,c=new Map,d=new Set,m=Qe(15,15);let p;async function f(e,t,n,r){
+const i={forGE:!0,email:e.email,orcid:T(e.orcid)||t.orcid||n.orcid,names:I([_(e.name),n.name,t.name]),affiliation:e.affiliation||e.aff||n.affiliation||t.affiliation,susyScopusId:e.authorId||e.scopus||t.scopusId||n.scopusId};o.delete(e.email);const{signal:s}=r.controller;
+let a;for(let e=0;e<2;e++)if(e&&await new Promise(e=>setTimeout(e,1500)),s.throwIfAborted(),clearTimeout(p),a=await He(m(()=>(s.throwIfAborted(),Fe(i,s))),ue),clearTimeout(p),p=setTimeout(Le,6e4),s.throwIfAborted(),a.ok||/找不到 Scopus 主页/.test(a.error)){if(
+r.scopusFailures=0,!a.ok)return{scopusError:a.error};break}if(!a.ok){if(++r.scopusFailures>=5)throw Error("Scopus 连续 5 人查询失败");return{scopusError:"Scopus 临时查询失败"}}const c=a.data;if(!/^[1-9]\d*$/.test(c.authorId)||me(e.email,i.names,a).needsReview)return{
+scopusError:"Scopus 身份待核"};const l={authorId:c.authorId,scopusUrl:ke(e.email,h,c.authorId).scopusProfile,hIndex:c.hIndex,subjects:c.subjects.slice().sort((e,t)=>(t.count||0)-(e.count||0)).map(e=>e.name),latestPubYear:c.latestPubYear,name:c.preferredName,affiliation:
+c.institution,country:c.country,orcid:c.orcid,keywords:c.interests.join("; ").slice(0,300),matchSource:c.matchSource,emailMatch:c.emails.includes(e.email),works:c.works,multiScopusPicked:c.multiScopusPicked};return o.set(e.email,l),l}const b=Qe(2);let y=0;async function w(e,
+t,n){for(let r=0;;r++)try{return await Ne(e,e=>t(async()=>{for(;Date.now()<y;)n.throwIfAborted(),await new Promise(e=>setTimeout(e,Math.min(3e4,y-Date.now())));return n.throwIfAborted(),e()}),"",0,!0,n)}catch(e){if(!e.message.includes("请求过于频繁"))throw e;const t=
+Math.max(e.retryAfter||0,30*(r+1));if(y=Math.max(y,Date.now()+1e3*t),Pe=Math.max(Pe,y),r>=2||t>90)throw e}}async function v(e,t,i,s,c=!0){const l=r(e.email),d=n(e.siId||e.si);if(!l||j(l)[0]!==l)throw Error("invalid email");const m=ke(l,h),p=new URL(m.ge);p.searchParams.set(
+"special_issue_id",d);const{signal:y}=i.controller,v=await w(p.href,e=>Ce(e,!t,y),y);y.throwIfAborted();const S=L(v.text),k=Q(S),E=oe(S),P=j(k).includes(l)&&("Fmail 系统禁邀"===E.blocked||/E-?mail:|not allowed|blocked by|publishers and MEs/i.test(k));let M=c&&P&&te(S);
+const _=M?"EBM":E.blocked||(E.ethicsCards.length?"Ethics Card":E.hasProceed?"":"无可用 Proceed");let $,A="",C={ethicsCards:[],reviewerCards:[]},N=!1;_&&(!e.multi||M||E.ethicsCards.length)||(i.info.has(l)||i.info.set(l,w(m.info,Ie,y)),$=L((await i.info.get(l)).text),
+y.throwIfAborted(),A=Q($),N=/Overview:/i.test(A)&&j(A).includes(l),C=N?se($):ee($),N&&c&&(M=te($)));const T=I([...E.ethicsCards,...C.ethicsCards]),G=I([...E.reviewerCards,...C.reviewerCards]),Y=I([...M?[M]:[],...C.roles||[],...E.assignmentRoles,...E.roleRows.filter(e=>
+/^(online|active|current|ongoing|appointed)\b/i.test(e.status)).map(e=>e.role)]),q=re(S,!0),D=$?re($,!0):{notes:[]},B=M?"EBM":_||ne(A,!0)||(T.length?"Ethics Card":""),O=P&&N?"yes"!==E.proceedStatus?"权限待核":E.unknownCard||C.unknownCard?"卡片类型待核":"":"SuSy 身份待核";(
+q.warnings||D.warnings)&&q.notes.push("其他提示，请核对"),Y.length&&!M&&q.notes.push("已有任职，请核对");const V={key:e.key,checkedEmail:l,si:d,state:B?"blocked":O?"review":"clear",reason:B||O,button:E.hasProceed,ethics:T,reviewerCards:G,roles:Y,notes:I([...q.notes,
+...D.notes])};if(M&&(V.currentEBM=!0),t&&N&&C.name&&(V.susyName=C.name),B&&(t||T.length||M)&&o.set(l,{blocked:!0}),t||a[B||O?"add":"delete"](d+"/"+l),!t||B)return V;const F=$.querySelector('[data-section="reviewer-profile"]'),U=K(J(F,"tr").find(e=>/^Research Keywords/i.test(
+K(e.querySelector("th"))))?.querySelector("td")),H=await f({...e,email:l},C,E,i);s&&!O&&await async function(e,t,n,i,s,o,a){const{signal:c}=o.controller,l=e=>({ok:!0,data:e}),d={info:l(t),ge:l(n),scopus:l({latestPubYear:i.latestPubYear})},m=()=>be(d,{minimumHIndex:
+0}).metrics,p=m();if(e.submissions3y=p.submissionsPastThreeYears,e.rejected3y=p.rejectedPastThreeYears,p.hardGateFailures.rejectionRate||!Number.isInteger(i.hIndex)||i.hIndex<a.threshold||a.subject&&!i.subjects.slice(0,a.maxSubjectRank).some(e=>r(e)===r(a.subject)))return;
+async function f(){if(""!==n.noteUrl)try{if(!n.noteUrl)throw Error("invalid Note link");const t=n.noteUrl.split("/")[4];o.notes.has(t)||o.notes.set(t,Ze(n.noteUrl,c));const r=(await o.notes.get(t)).replace(/https?:\/\/[^\s，。；]+/gi," [link] "),i=j(r).filter(t=>t!==
+e.checkedEmail&&!/^no-?reply@|@(?:[^@\s]+\.)?mdpi\.(?:com|cn)$/i.test(t));i.length&&(e.otherEmails=i);const s=I(r.replace(g," [email] ").split(/\n{2,}/).map(x)).join("；");s&&(e.geNote=s.slice(0,300)),(!s||s.length>300)&&(e.noteIncomplete=!0)}catch{e.noteIncomplete=!0}}if(
+null===a.minScore)return f();const y=b(()=>(c.throwIfAborted(),Te(s.mail))),[w,v]=await Promise.all([He(y,e=>le(e,!0)),async function(){let n=t.reviewerId;return n||(d.reviewer=await He(Ne(s.reviewer,Ie,"reviewer",u,!0,c),ae),n=d.reviewer.data?.reviewerId),n&&(
+d.reviewerHistory=await He(Ne(ke(e.checkedEmail,h,null,n).reviewerHistory,Ie,"",0,!0,c),ce)),de(n?d.reviewerHistory:d.reviewer)}(),f()]);c.throwIfAborted(),d.mail=w;const S=m(),k=[];let E=S.score,P=S.score;i.latestPubYear||(k.push("Scopus 年份"),E-=h.inactivePubPenalty),v||(
+k.push("Reviewer"),P+=h.reviewScore),w.ok||(k.push("MailsDB"),P+=h.recentMailScore+(S.roles.length||S.accepted?0:h.geRoleScore)),e.activity={low:E,high:P,missing:k,reasons:S.scoreReasons}}(V,C,E,H,m,i,s);const z=H.authorId&&(C.scopusId&&C.scopusId!==H.authorId||C.name&&!R(
+C.name,H.name));return{...V,...H,susyAffiliation:C.affiliation||E.affiliation||"",keywords:H.keywords||(z?"":U.slice(0,300))}}const S=new Map,k=new Set,E=(e,t)=>{if(!e)throw Error(t)};function P(e){const t=j(e.querySelector("#account-user-email")?.getAttribute("title")||K(
+e.querySelector("#account-user-email"))||J(e,"#topmenu span").map(K).find(e=>/@mdpi\.com\b/i.test(e))||"");return E(1===t.length,"account"),t[0]}async function $(e,n){const r=L((await Ne(t+e,Ie,"",0,!0)).text);return E(void 0===n||P(r)===n,"account"),r}function A(e){
+return r(e).replace(/[^\p{L}\p{N}]+/gu," ").trim()}function C(e,t){const n=A(e),r=A(t);if(n===r)return!0;const i=new Set(n.split(" ")),s=new Set(r.split(" "));if([...i].filter(e=>s.has(e)).length>=.8*new Set([...i,...s]).size)return!0;if(Math.min(n.length,r.length)<.8*
+Math.max(n.length,r.length))return!1;let o=Array.from({length:r.length+1},(e,t)=>t);for(let e=1;e<=n.length;e++){const t=[e];for(let i=1;i<=r.length;i++)t[i]=Math.min(t[i-1]+1,o[i]+1,o[i-1]+(n[e-1]!==r[i-1]?1:0));o=t}return o[r.length]<=.2*Math.max(n.length,
+r.length)}function N(e){const t=/^(?:a|an|the|and|or|of|in|for|to|on|with|by|from|at|via|using|based|optimizations?|applications?|analysis|analyses|methods?|models?|systems?|theory|advances?|recent|new|special|issues?)$/,n=A(e).split(" "),r=n.filter(e=>!t.test(e)),i=[];for(
+let e=0;e<n.length-1;e++){const r=n.slice(e,e+2);r.some(e=>t.test(e))||(n[e+2]&&!t.test(n[e+2])&&r.push(n[e+2]),i.push(r.join(" ")))}return!i.length&&r.length>=2&&i.push(r.slice(0,2).join(" ")),I(i).filter(t=>t!==A(e)).sort((e,t)=>t.length-e.length).slice(0,
+2)}async function G(e,i,s,o=!1){const a=new URLSearchParams({show_all:"my_journals","form[journal_id]":e.journal,["form["+i+"]"]:s,page_limit:"100"}),c=await $("/special_issue_pending/list/search?"+a,e.account),l=c.querySelector('[name="form[journal_id]"]'),u=K(
+l?.selectedOptions[0]);E(l?.value===e.journal&&u&&c.querySelector('[name="form['+i+']"]')?.value===s,"filter");const d=J(c,"table").find(e=>Array.from(e.rows[0]?.cells||[],K).includes("Special Issue Name")),m=J(c,'a[href*="page="]').some(e=>{const n=new URL(e.getAttribute(
+"href"),t);return"/special_issue_pending/list/search"===n.pathname&&+n.searchParams.get("page")>1});E(d&&(o||!m),"search-incomplete");const p=Array.from(d.rows[0].cells,K),f=[];E(["Special Issue Name","Journal","ID","Status","Owner"].every(e=>1===p.filter(t=>t===e).length),
+"search-fields");for(const e of Array.from(d.rows).slice(1)){const t=t=>e.cells[p.indexOf(t)],i=t("Special Issue Name")?.querySelector('a[href*="/special_issue/process/"]');if(!i&&1===e.cells.length&&/no (?:data|records?|results?|special issues?)|nothing found/i.test(K(
+e)))continue;const s=n(K(t("ID")));E(i&&new RegExp("^/special_issue/process/"+s+"(?:/(?:search|online|closed|accepted|pool))?$").test(i.getAttribute("href"))&&K(i)&&r(K(t("Journal")))===r(u),"search-row");const o=r(K(t("Status")));E(o&&!("pending ge invitation"===o&&
+/\/(?:online|closed)$/.test(i.getAttribute("href"))),"search-row"),f.push({si:s,title:K(i),journalName:u,status:o,owner:j(t("Owner")?.outerHTML||"")})}return{rows:f,truncated:m}}async function Y(e,t=!1){const{rows:n}=await G(e,t?"si_name":"id",t?e.title:e.si),i=n.filter(n=>
+t?r(n.title)===r(e.title):n.si===e.si);E(1===i.length,"si-ambiguous");const s=i[0];E("pending ge invitation"===s.status&&(!e.title||r(e.title)===r(s.title)),"si-status");const o=await $("/special_issue/process/"+s.si,e.account);if(E(o.querySelector(
+"#special_issue_id")?.dataset.specialIssueId===s.si&&o.querySelector("#guestForm"),"si-detail"),t)if(E(1===n.filter(t=>A(t.title)===A(e.title)).length,"si-ambiguous"),s.owner.length)E(1===s.owner.length&&s.owner[0]===e.account,"si-owner");else{const t=await $(
+"/user/special_issue/edit/"+s.si,e.account),n=r(t.querySelector("#form_owner_email")?.value);E(n&&t.querySelector("#form_id_journal")?.value===e.journal&&r(t.querySelector("#form_name")?.value)===r(e.title),"si-detail"),E(n===e.account,"si-owner")}return{...s,d:
+o}}function q(e,t){return e.replaceAll(t||"\0","***").replace(g,"***").replace(/https?:\/\/\S+|(?:_?token|csrf|password|cookie|authorization|session(?:id)?)\s*[:=]\s*(?:bearer\s+)?\S+|[\w-]{32,}|\b\d{7,}\b/gi,"***")}async function D(e,i){if(E(A(e.title)&&e.title.length<=
+500&&!/[\r\n<>]/.test(e.title),"title"),e.reuseSI){const t=await Y(e,!0);return E(t.si===e.reuseSI,"si-changed"),{status:"EXISTS",si:t.si,reason:"existing-own-pending-si"}}let s=!1;for(const t of[e.title,...N(e.title)]){const{rows:n,truncated:i}=await G(e,"si_name",t,t!==
+e.title);s||=i;const o=n.filter(t=>A(t.title)===A(e.title));if(o.length){const n=o[0];E(t===e.title&&1===o.length&&r(n.title)===r(e.title)&&"pending ge invitation"===n.status,"duplicate-title"),E(!n.owner.length||1===n.owner.length&&n.owner[0]===e.account,"duplicate-title");
+try{const t=await Y(e,!0);return E(t.si===n.si,"si-changed"),{status:"EXISTS",si:t.si,reason:"existing-own-pending-si"}}catch(e){if("si-owner"===e.message)return{status:"REVIEW",reason:"duplicate-title"};throw e}}E(!n.some(t=>C(t.title,e.title)),"similar-title")}const o=
+"/user/special_issue/edit/0",a=(await $(o,e.account)).querySelector("#si-edit-form");E(a&&"post"===a.method&&["",o].includes(a.getAttribute("action")||"")&&"multipart/form-data"===a.enctype,"create-form");const c=e=>a.elements.namedItem("form["+e+"]"),l=(e,t)=>Array.from(c(
+e)?.options||[]).find(e=>!e.disabled&&e.value===t),u=c("_token")?.value,d=c("owner_email")?.value;E(u&&r(d)===e.account&&l("id_journal",e.journal)&&"normal"===r(K(l("type","0"))),"create-defaults");let m="-1";if(e.section){const i=JSON.parse((await Ne(t+"/list/journal/"+
+e.journal+"/sections/0",Ie,"",0,!0,void 0,"application/json")).text).flatMap(e=>Object.entries(e)).filter(([,t])=>r(t)===r(e.section));E(1===i.length,"section"),m=n(i[0][0])}else E("none"===r(K(l("id_section","-1"))),"section-none");const p={id_journal:e.journal,id_section:
+m,type:"0",special_type:"",commemorative_object:"",name:e.title,description:"",is_topic_proposed_by_ebm:"0",website:"",owner_email:d,deadline:"",_token:u},f=new FormData;for(const[e,t]of Object.entries(p))E(c(e)&&!c(e).disabled,"create-field"),f.append("form["+e+"]",t);for(
+const e of["is_re_upload","is_attachment_reupload"])E("0"===a.elements.namedItem(e)?.value,"upload-state"),f.append(e,"0");for(const e of a.elements)e.required&&e.name&&E(f.has(e.name),"required-field");i();const g=await fetch(t+o,{method:"POST",body:f,credentials:
+"same-origin",redirect:"manual",signal:AbortSignal.timeout(2e4)});if(g.ok||422===g.status){const e=L(await g.text()),t=e.querySelector("#si-edit-form"),n=I([...J(t,
+".error,.form-error,.invalid-feedback,.alert-danger,.alert-error,.has-error .help-block,.text-danger,ul.errors li").map(K).filter(e=>"*"!==e),...J(e,".alert-danger,.alert-error,.help-block").map(K).filter(e=>
+/duplicate|already (?:exists|used|taken|in use)|(?:title|name).{0,60}(?:invalid|similar|required|too (?:short|long))|重名|已存在|重复/i.test(e))]);if(t&&(422===g.status||n.length||t.querySelector(".is-invalid,[aria-invalid=true],input.error,select.error,textarea.error"))){
+const e=Array.from(q(n.join("；"),u)).slice(0,160).join("");return{status:"REVIEW",reason:"create-form-rejected"+(e?": "+e:"")}}E(g.ok,"create-response")}else E("opaqueredirect"===g.type||302===g.status,"create-response");return{status:"CONFIRMED",si:(await Y(e,!0)).si,
+reason:s?"near-search-truncated":""}}function B(e,t){const n=[];for(const r of J(e,'#guestForm [id^="present_editor_"]')){if(!/^present_editor_[1-9]\d*$/.test(r.id))continue;const i=[r];for(let e=r.nextElementSibling;e&&!/^present_editor_[1-9]\d*$/.test(e.id);e=
+e.nextElementSibling)i.push(e);const s=I(i.flatMap(t=>j(Q(e,t))));s.includes(t)&&(E(1===s.length,"ge-ambiguous"),n.push({links:i.flatMap(e=>J(e,"a[href]")),name:K(r.querySelector(".display_present_editor"))||K(r.lastElementChild).slice(0,80)}))}return E(n.length<=1,
+"ge-ambiguous"),n[0]}const O=new Map;function V(e,t){const{d:n,journalName:i}=e,s=n.querySelector("#guestForm");E(s&&1===n.querySelectorAll("#guestForm").length,"si-detail");const o=J(s,'[id^="present_editor_"]').filter(e=>/^present_editor_[1-9]\d*$/.test(e.id)).map(e=>{
+const o=e.nextElementSibling,a=o?.nextElementSibling,c=r(e.querySelector("[data-user-overview-emails]")?.dataset.userOverviewEmails),l=e.querySelector(".editGuestInfo")?.dataset.editurl,u=J(a,"a[href]"),d=u.filter(e=>"Remove"===K(e)),m=d[0]?.getAttribute("href"),p=m?.match(
+/^\/present_editor\/remove_editor_rel\/([1-9]\d*)$/)?.[1],f=u.filter(e=>e.matches(".invite_ge_btn")&&"Invite"===K(e)),g=K(a);if(t.includes(c)){const t=B(n,c),u=/\b(?:cancel(?:led)?|invited|remind|pending decision|accepted|declined)\b/i;E(!u.test(g)&&!t?.links.some(e=>u.test(
+[K(e),e.title,e.getAttribute("aria-label")].join(" "))||/(?:^|[\/_-])(?:cancel|remind)(?:[\/_?-]|$)/i.test(e.getAttribute("href"))),"already-invited"),E(e.matches(".row")&&r(K(o))===c&&t&&a?.querySelector('[title="Guest Editor proposed"]')&&/^Invite\s*·\s*Remove$/.test(g),
+"not-proposed"),E(1===d.length&&Z(d[0])&&p&&1===J(s,"a[href]").filter(e=>e.getAttribute("href")===m).length&&1===f.length&&Z(f[0])&&f[0].getAttribute("href")==="/email/invite/guest_editor/"+p&&r(f[0].dataset.journalName)===r(i)&&l==="/user/guest/edit/"+e.id.slice(15)+"/"+p,
+"relation-mismatch")}return{email:c,rel:p,signature:JSON.stringify([e.id,c,K(o),g,l,m])}}),a=t.map(e=>{const t=o.filter(t=>t.email===e);return E(1===t.length&&t[0].rel,"old-ge-missing"),t[0].rel});return{entries:o,relations:a}}async function F(e){const t=e.emails;E(
+Array.isArray(t)&&t[0]===e.email&&new Set(t).size===t.length&&t.every(e=>j(e)[0]===e)&&e.old===e.si&&e.group===e.key,"old-group"),E(!0===e.move?e.destination?n(e.destination)!==e.si:!!A(e.title):!1===e.move&&!e.destination,"destination");const r=await Y({...e,title:
+e.oldTitle}),{relations:i}=V(r,t),s=crypto.randomUUID();return O.set(s,{plan:e.plan,group:e.group,owner:e.account,journal:e.journal,old:e.si,oldTitle:r.title,emails:t,relations:i,move:e.move,destination:e.destination,title:e.title,expires:Date.now()+36e5,index:0}),{status:
+"READY",ticket:s,relations:i}}async function U(e,r){const i=O.get(e.ticket);if(E(i&&i.expires>Date.now()&&i.plan===e.plan&&i.group===e.group&&i.owner===e.account&&i.journal===e.journal&&i.old===e.si&&i.move===e.move&&i.emails[i.index]===e.email&&i.relations[i.index]===e.rel,
+"inspection-expired"),O.delete(e.ticket),i.move){const t=n(e.destination);E(t!==i.old&&(!i.destination||i.destination===t)&&!0===e.added,"destination"),V(await Y({...e,si:t,title:i.title}),i.emails),i.destination=t}else E(!e.destination,"destination");const s=await Y({...e,
+title:i.oldTitle}),{entries:o,relations:a}=V(s,i.emails.slice(i.index));E(a.every((e,t)=>e===i.relations[i.index+t]),"relation-changed");const c="/present_editor/remove_editor_rel/"+n(e.rel);r();const l=await fetch(t+c,{method:"GET",mode:"same-origin",cache:"no-store",
+credentials:"same-origin",redirect:"manual",signal:AbortSignal.timeout(2e4)});E("opaqueredirect"===l.type||302===l.status||l.ok,"remove-response");const u=await $("/special_issue/process/"+e.si,e.account),d=u.querySelector("#guestForm");E(u.querySelector(
+"#special_issue_id")?.dataset.specialIssueId===e.si&&d&&!j(Q(u,d)).includes(e.email)&&!J(d,"a[href]").some(e=>e.getAttribute("href")===c),"remove-readback");const m=V({...s,d:u},[]).entries,p=e=>JSON.stringify(e.map(e=>e.signature).sort());return E(!m.some(t=>t.email===
+e.email||t.rel===e.rel)&&p(m)===p(o.filter(t=>t.email!==e.email)),"remove-readback"),++i.index<i.emails.length&&O.set(e.ticket,i),{status:"REMOVED",rel:e.rel}}async function H(e,t){const n=await Y(e,!!e.reuseSI);if(E(n.si===e.si,"si-changed"),B(n.d,e.email))return{status:
+"EXISTS",reason:"already-added"};if(E(!e.verifyOnly,"already-reserved"),E(!j(Q(n.d,n.d.querySelector("#guestForm"))).includes(e.email),"ge-ambiguous"),e.peers){const t=ve();for(const n of e.peers){const r=await v({...e,email:n,multi:!0},!1,t);if("clear"!==r.state||
+!r.button||r.ethics.length)return{status:"REVIEW",reason:r.reason||"eligibility"};const i=await $(ge(e.journal,e.si,n),e.account);E(!ee(i).ethicsCards.length&&!te(i),"group-blocked")}}const r=await v(e,!0,ve());if("clear"!==r.state||!r.button||r.ethics.length)return{status:
+"REVIEW",reason:r.reason||"eligibility"};if(!Number.isInteger(r.hIndex)||r.hIndex<e.threshold||!r.authorId||!r.emailMatch&&!["email","orcid","name-affil","email-doc"].includes(r.matchSource))return{status:"REVIEW",reason:"scopus"};const i={threshold:e.threshold,authorId:
+r.authorId,h_index:r.hIndex,firstname:e.first,lastname:e.last,title:e.salutation,affiliation:r.affiliation||r.susyAffiliation||e.aff,country_id:r.country||e.country,url:e.website,interests:r.keywords||e.keywords},s=await he({key:e.key,attempt:e.attempt,journalId:e.journal,
+journalName:n.journalName,siId:e.si,account:e.account,email:e.email,fields:i,hints:{name:e.name,country:e.country},source:"My",mode:"execute",reserved:!0},t);if("CONFIRMED"!==s.status)return{status:s.status,reason:s.reason||s.missing?.join(",")||"add-failed"};const o=
+await $("/special_issue/process/"+e.si,e.account);return E(o.querySelector("#special_issue_id")?.dataset.specialIssueId===e.si&&B(o,e.email),"add-readback"),{status:"CONFIRMED",reason:s.notes?.includes("country-fallback")?"country-fallback":""}}function z(e,t,n){const r=
+n.startsWith("function ");if(!t&&!r)return E(!n,"empty-pattern"),e.trim();const i=t.startsWith("[Regex]")?new RegExp(t.slice(7),"g"):t;if(!r)return e.replace(i,n).trim();try{const t=new Function("return "+n)();return e.replace(i,(...e)=>{const n=t(...e);if("string"!=
+typeof n)throw Error("not text");return n}).trim()}catch{throw Error("manual-template")}}function W(e){if(!e.trim())return[];const t=e.split(",").map(e=>e.trim()),n=new Set;for(const e of t){const[t,...i]=j(e);E(t&&!i.length&&!n.has(t)&&!/[;\r\n]/.test(e)&&(r(e)===t||r(
+e).endsWith("<"+t+">")),"address"),n.add(t)}return t}async function X(e,n){const r=("undefined"==typeof unsafeWindow?window:unsafeWindow).SusyConfig?.susy_csrf_token;E(r,"csrf");const i=await fetch(t+e,{method:"POST",credentials:"same-origin",redirect:"error",headers:{
+"Susy-Csrf-Token":r,"X-Requested-With":"XMLHttpRequest"},body:new URLSearchParams(n),signal:AbortSignal.timeout(2e4)});return E(i.ok,"ajax"),i.text()}async function ie(e){const n=await Y(e),i=B(n.d,e.email),s=i?.links.filter(e=>e.matches("a.invite_ge_btn")&&"Invite"===K(
+e))||[];E(1===s.length,"no-invite");const o=s[0],a=o.getAttribute("href"),c=a.match(/^\/email\/invite\/guest_editor\/([1-9]\d*)$/)?.[1];E(c&&r(o.dataset.journalName)===r(n.journalName)&&""===o.dataset.checkInvitedMsg&&"false"===o.dataset.declinedTooOften&&!o.hasAttribute(
+"onclick"),"invite-warning");const l=function(){E("undefined"!=typeof GM_config&&"function"==typeof GM_config?.get,"manual-template");const e=(e,t)=>GM_config.get("GE_Template"+e)??t,t={template:e("ID","Guest Editor-Invite with Responsibility"),s1:e("S1",
+"[Regex]^.*Mathematics.*Guest Editor"),s2:e("S2","[Mathematics] Invitation to Serve as the Guest Editor"),b1:e("B1",""),b2:e("B2","")};return E(Object.values(t).every(e=>"string"==typeof e)&&t.template&&!/mentor/i.test(t.template)&&![t.s2,t.b2].some(e=>!e.startsWith(
+"function ")&&!/^\s*[A-Z]\s*=>\s*[A-Z]\s*$/.test(e)&&/^\s*(?:async\s+)?(?:function\b|(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>)/.test(e)),"manual-template"),t}(),u=await $(a,e.account),d=u.querySelector("#mailForm");E("post"===d?.method&&d.getAttribute("action")===a&&
+u.querySelector("#refererUrl")?.dataset.url==="/special_issue/process/"+e.si,"invite-form");const m=e=>d.querySelector("#mail"+e)?.value,p=m("From")?.trim(),f=W(m("To")),g=W(m("Cc")),h=W(m("Bcc"));E(p&&1===W(p).length&&1===f.length&&j(f[0])[0]===e.email,"recipient");const b=
+u.querySelector("#emailTemplates"),y=b?.dataset.url;E(y==="/email/get/template/for/invite-guest/"+e.si,"template-path");const w=Array.from(b.options).filter(e=>!e.disabled&&/^[1-9]\d*$/.test(e.value)).filter(e=>r(K(e))===r(l.template)||"Guest Editor-Invite with Benefits"===
+l.template&&"Guest Editor-Invite with Benefits (Waiver/Discount)"===K(e));E(1===w.length&&!/mentor/i.test(K(w[0]))&&!b.dataset.needAttachment&&!w[0].dataset.needAttachment,"template");const v=u.querySelector("#addAttachment")?.dataset.loadUrl;E(v===
+"/email/load-attachments?action_uri="+a&&!K(u.querySelector("#uploadedAttachments"))&&!u.querySelector("#uploadedAttachments a,.deleteAttachment"),"attachments");const S=await fetch(t+v,{method:"GET",credentials:"same-origin",redirect:"error",cache:"no-store",headers:{
+"X-Requested-With":"XMLHttpRequest"},signal:AbortSignal.timeout(15e3)});E(S.ok&&!(await S.text()).trim(),"attachments");const k=u.querySelector("#placeholders")?.value;return E(k,"placeholders-missing"),{tpl:y,placeholders:k,meta:{fields:{action_uri:a,template:w[0].value,
+from:p,to:f.join(", "),cc:g.join(", "),bcc:h.join(", ")},cfg:l,rel:c,name:i.name||e.name||"",templateName:K(w[0]),title:n.title}}}async function pe(e){const{tpl:t,placeholders:n,meta:r}=await ie(e),{fields:i,cfg:s}=r,o=JSON.parse(await X(t,{id:i.template,placeholders:n,
+action_uri:i.action_uri}));E("string"==typeof o.subject&&"string"==typeof o.body&&!/<(?:script|iframe|object)\b/i.test(o.body),"render");const a=z(o.subject,s.s1,s.s2),c=z(o.body.replace(/\r\n?/g,"\n"),s.b1,s.b2);E(a&&c&&!/[\r\n]/.test(a)&&!/(?:xxx|\{\{[^}]+\}\})/i.test(a+
+" "+c)&&!a.includes(n)&&!c.includes(n),"manual-content");const l=crypto.randomUUID(),u=Date.now()+18e5;return S.set(l,{expires:u,meta:JSON.stringify(r),job:[e.account,e.journal,e.si,e.email,e.key,e.plan].join("|"),subject:a,body:c}),{status:"PREVIEW",ticket:l,expires:u,rel:
+r.rel,mail:{name:r.name,title:r.title,from:i.from,to:i.to,cc:i.cc,bcc:i.bcc,template:r.templateName,subject:a,body:c}}}async function fe(e,t){const n=S.get(e.ticket);S.delete(e.ticket),E(n&&n.expires>Date.now()&&!0===e.confirmed&&n.job===[e.account,e.journal,e.si,e.email,
+e.key,e.plan].join("|"),"ticket");const{meta:r}=await ie(e);E(n.expires>Date.now()&&n.meta===JSON.stringify(r)&&r.rel===e.rel,"preview-changed"),t();const i=await X(r.fields.action_uri,{...r.fields,subject:n.subject,body:n.body});E(/^[1-9]\d*$/.test(i.trim()),
+"send-response");const s=await $("/special_issue/process/"+e.si,e.account),o=B(s,e.email);return E(s.querySelector("#special_issue_id")?.dataset.specialIssueId===e.si&&o&&!o.links.some(e=>e.matches(".invite_ge_btn"))&&o.links.some(t=>t.getAttribute("href")===
+"/email/remind/guest_editor/"+e.rel||"Pending Decision"===K(t)&&t.getAttribute("href").startsWith("/guest_editor/invitation/process/"+e.rel+"/")),"send-readback"),{status:"INVITED",rel:e.rel}}function ge(e,t,n){return"/present/editor/create?"+new URLSearchParams({morph_type:
+"MDPI\\SudaBundle\\Entity\\SpecialIssuePending",morph_id:t,email:n,role_id:"16",journal_id:e})}async function he(e,i,l){const{key:u,attempt:m,fields:p={},mode:f="dry-run"}=e,g=n(e.journalId),h=n(e.siId),b=r(e.email),y=g+"/"+h+"/"+b,w=(e,t={})=>({key:u,si:h,attempt:m,status:
+e,...t}),v=e=>w("REVIEW",{reason:e}),S=c.get(g+"/"+h),k=o.get(b);if(k?.blocked||a.has(h+"/"+b))return w("REVIEW",{reason:"blocked",blocked:!0});if(k?.authorId&&p.authorId&&String(k.authorId)!==String(p.authorId))return v("identity");const E=k?k.hIndex:p.h_index,P=
+k?.authorId||p.authorId;if(!["dry-run","execute"].includes(f)||j(b)[0]!==b||!["My","Pool"].includes(e.source||S?.source)||!Number.isInteger(E)||!Number.isInteger(p.threshold)||p.threshold<0||E<p.threshold||!/^[1-9]\d*$/.test(P))return v("gate");if("execute"===f&&(!0!==
+e.reserved||!/^[0-9a-f]{32}$/.test(m)))return v("not-reserved");if(d.has(y)&&"execute"===f)return v("already-attempted");const R=ge(g,h,b);let _=!1;try{const A=l||(e.account?await $(R,e.account):await s(R)),C=A.querySelector("#maincol")||A.body,{ethicsCards:N,reviewerCards:
+T}=ee(A),G=e=>/(?:special issue|\bSI\b) (?:is (?:already )?(?:closed|full|not accepting|no longer (?:open|accepting|available))|has reached (?:its |the )?(?:(?:GE|guest editor) )?(?:maximum|limit|quota)|cannot accept (?:any )?more)/i.test(e)||
+/(?:guest editor|\bGE)s? (?:limit|quota) (?:for (?:this|the) special issue )?(?:has been |is )?(?:reached|exceeded|full)/i.test(e)||
+/maximum (?:number of )?(?:guest editors|GEs).{0,50}(?:reached|exceeded)|too many (?:guest editors|GEs) for this special issue|特刊.{0,12}(?:已满|已关闭|名额不足|达到上限)/i.test(e),Y=te(A)?"EBM":ne(Q(A,C),!0);if(N.length||Y)return w("REVIEW",{reason:"blocked",blocked:!0,
+ethics:N,reviewerCards:T,notes:Y?[Y]:[]});const D=J(C,"div.cell").find(e=>"Journal"===K(e)),L=S?.journalName||e.journalName,B=K(D?.nextElementSibling);if(B&&L&&r(B)!==r(L))return v("journal");const O=A.querySelector('[name="form[email]"]')?.form||A.querySelector(
+'form[name="form"]'),V=e=>O?.elements.namedItem("form["+e+"]"),F=e=>V(e)?.value?.trim()||"",U=F("_token"),H=e=>q(e,U),z=J(C,".error,.alert,.alert-danger,.alert-error,.warning,.form-error,.text-danger").map(K).find(G)||(!O&&G(K(C))?K(C):"");if(z)return w("REVIEW",{reason:
+"si-unavailable",notes:[H(z).slice(0,160)],reviewerCards:T});if(!U)return v("csrf");if(F("email")&&r(F("email"))!==b)return v("email");const W=e=>String(e||"").replace(/^[;；\s]+|[;；\s]+$/g,""),Z=e=>x(e).split(/[;；]+/).map(e=>e.trim()).filter(Boolean).join("; ");
+function X(){let t="";for(const n of e.verifiedPage?[p.url,F("url")]:[F("url"),p.url])for(const e of W(n).split(/\s*[;；]\s*/)){if(!/^https?:\/\/[^\s\\]+$/i.test(e)||!URL.canParse(e))continue;const{hostname:n,username:r,password:i}=new URL(e),s=n.replace(/\.$/,"");if(!(r||
+i||!s.includes(".")||/(?:^|\.)(?:elsevier|sciencedirect|springer|springerlink|wiley|tandfonline|sagepub|nature|hindawi|degruyter|oup|scopuspreview|taylorfrancis|emerald|emeraldinsight|linkedin|worldscientific)\.com$/i.test(s)||
+/(?:^|\.)(?:(?:frontiersin|ieee|sciencedomain|acm|acs|sciencemag|plos|doi|cambridge|siam)\.org|mdpi\.(?:com|cn)|researchgate\.(?:net|com)|academia\.edu)$/i.test(s)))if(/^(?:www\.)?scopus\.com$/i.test(s))t||="https://www.scopus.com/authid/detail.uri?authorId="+P;else{if(
+!/^(?:scholar\.google\.[a-z.]+|(?:www\.)?(?:sciprofiles\.com|orcid\.org))$/i.test(s))return e;t||=e}}return t||"https://www.scopus.com/authid/detail.uri?authorId="+P}function ie(e,t){const n=r(t).replace(/[.,()]/g,"").replace(/\s+/g," ").trim();return"title"===e?"doctor"===
+n?"dr":n:/^(?:us|usa|united states(?: of america)?|united states usa)$/.test(n)?"us":/^(?:uk|gb|gbr|great britain|united kingdom(?: of great britain and northern ireland| uk)?)$/.test(n)?"uk":/^(?:kr|kor|south korea|korea south|republic of korea|korea republic of)$/.test(n)?
+"kr":/^(?:cn|chn|prc|pr china|people['’]?s republic of china)$/.test(n)?"china":/^(?:tw|twn|taiwan(?: china| province of china| roc)?|chinese taipei)$/.test(n)?"taiwan":/^(?:hk|hkg|hong kong(?: sar)?(?: china)?|hong kong special administrative region(?: of china)?)$/.test(
+n)?"hong kong":/^(?:mo|mac|maca[ou](?: sar)?(?: china)?)$/.test(n)?"macao":/^(?:cz|cze|czechia|czech republic)$/.test(n)?"czechia":/^(?:tr|tur|turkey(?: t[uü]rkiye)?|t[uü]rkiye)$/.test(n)?"turkey":/^(?:nl|nld|(?:the )?netherlands)$/.test(n)?"netherlands":
+/^(?:ru|rus|russia|russian federation)$/.test(n)?"russia":/^(?:vn|vnm|viet ?nam)$/.test(n)?"vietnam":n}const se=e=>Array.from(V(e)?.options||[]).filter(e=>e.value.trim()&&"0"!==e.value&&!e.disabled&&!e.parentElement?.disabled);function oe(e,t,n=!1){if(!x(t))return"";const i=
+se(e);if("country_id"===e){for(const s of String(t).split(/[;；]/).map(r).filter(Boolean)){const t=i.find(e=>!n&&e.value===s)||i.find(e=>r(K(e))===s)||i.find(t=>ie(e,K(t))===ie(e,s));if(t)return t.value}return""}if(!n&&i.some(e=>e.value===String(t)))return String(t);const s=
+ie(e,t),o=i.filter(t=>s&&ie(e,K(t))===s);return 1===o.length?o[0].value:""}const ae=M(k?.name||e.hints?.name),ce=W(F("firstname")),le=W(F("lastname")),ue=r(ce)===r(le),de=e=>e.replace(/[^\p{L}]/gu,"").length;function me(e,t){return t&&e&&!ue?!/\p{L}{2}/u.test(t)&&
+/\p{L}{2}/u.test(e)?e:de(t)>=de(e)?t:e:t||e}const pe={email:F("email")||b,title:oe("title",F("title"))||oe("title",p.title)||(E>=10?oe("title","Dr."):""),firstname:me(ce,W(p.firstname)||W(ae.first)),lastname:me(le,W(p.lastname)||W(ae.last)),interests:Z(p.interests)||Z(
+k?.keywords)||Z(F("interests"))||Z(e.hints?.interests),affiliation:W(e.currentAffiliation)||W(k?.affiliation)||W(p.affiliation)||W(F("affiliation"))||W(e.hints?.aff),country_id:oe("country_id",k?.country)||oe("country_id",p.country_id)||oe("country_id",e.hints?.country),
+h_index:String(E),h_index_url:"https://www.scopus.com/authid/detail.uri?authorId="+P,url:X()};if(!pe.country_id){const Se=pe.affiliation.split(/[,;，；\n]/).map(e=>e.trim()).filter(Boolean),ke=Se.at(-1)||"";pe.country_id=oe("country_id",ke,!0)||oe("country_id",Se.slice(-
+2).join(" "),!0),!pe.country_id&&/\d/.test(ke)&&(pe.country_id=oe("country_id",ke.replace(/^.*\d[\s-]*/,""),!0))}pe.country_id||=oe("country_id",F("country_id"));const fe=!pe.country_id;fe&&(pe.country_id=se("country_id")[0]?.value||""),pe.interests||(pe.interests=I((
+k?.works||[]).map(e=>e.topic||e.title)).slice(0,2).join("; ").slice(0,200));const he=["firstname","lastname","country_id"].filter(e=>!x(pe[e]));if(he.length)return w("REVIEW",{missing:he});const be=re(A).notes;if(fe&&be.push("country-fallback"),"dry-run"===f)return w(
+"DRY_RUN",{notes:be,reviewerCards:T});const ye=new FormData;for(const[Ie,xe]of Object.entries(pe))ye.append("form["+Ie+"]",xe);const we=V("notes");if(we&&!we.disabled&&ye.append("form[notes]",we.value),ye.append("form[_token]",U),d.has(y))return v("already-attempted");d.add(
+y),i?.(),_=!0;const ve=await fetch(t+R,{method:"POST",body:ye,credentials:"same-origin",redirect:"manual",signal:AbortSignal.timeout(15e3)});if("opaqueredirect"===ve.type||302===ve.status)return w("CONFIRMED",{notes:[...be,"提交后跳转，未回查"],reviewerCards:T});if(ve.ok){
+const je=(await ve.text()).trim();let Ee;try{Ee=JSON.parse(je)}catch{}if(201===ve.status||!0===Ee?.success||/^(ok|success|created)$/i.test(Ee?.status||je))return w("CONFIRMED",{notes:be,reviewerCards:T});if(200===ve.status&&void 0===Ee&&/<form\b/i.test(je)){const Pe=(
+new DOMParser).parseFromString(je,"text/html");if(Pe.querySelector('form[name="form"]')){const Re=J(Pe,'.error,.alert-danger,.alert-error,.invalid-feedback,.form-error,form[name="form"] ul li').map(K).filter(Boolean),Me=H(I(Re.length?Re:J(Pe,".help-block").map(K)).join(
+"；")),_e=!!Pe.querySelector('form[name="form"] :is(input,select,textarea):is(.error,.is-invalid,[aria-invalid=true])')||
+/blank|required|missing|not valid|invalid|too (?:short|long)|already (?:exists|invited|added|in use)|duplicate|csrf|e-?mail|affiliation|h[-_ ]?index|first ?name|last ?name|country|\bURL\b|必填|不能为空|无效|已存在/i.test(Me),$e=ee(Pe).ethicsCards,Ae=!!ne(Me)||!!$e.length;
+return w("REVIEW",{reason:"form-error",notes:[...be,Me.slice(0,160)||"表单校验未通过，未显示具体原因"],reviewerCards:T,ethics:$e,blocked:Ae,fieldError:_e,siUnavailable:!Ae&&!_e&&G(Me)})}}}return w("UNKNOWN",{reason:"submit",notes:[...be,"HTTP "+ve.status+"，请核对"]})}catch{
+return w(_?"UNKNOWN":"REVIEW",{reason:"request"})}}const ye=new Map;async function we(e){if(location.origin!==t)throw Error("wrong origin");if("ping"===e.action)return{ok:!0,bridge:"SusyGE",protocol:1,batch:60,async:!0};if("collectJob"===e.action||"cancelJob"===e.action){
+const t=ye.get(e.jobId);if(!t)throw Error("unknown job");const{state:n,batch:r}=t;if("cancelJob"===e.action){if(!r)throw Error("only checks can be cancelled");return r.stopped=!0,r.controller.abort(),ye.delete(e.jobId),{jobId:e.jobId,status:"cancelled",done:n.done,total:
+n.total}}return"running"!==n.status&&ye.delete(e.jobId),{...n}}if("startJob"!==e.action)return Se(e);const{task:n}=e,r=crypto.randomUUID(),i=Array.isArray(n.rows)?n.rows.length+("finalCheck"===n.action?n.rows.filter(e=>e.fallbackSi).length:0):1,s=["checkScholars",
+"lookupScholars"].includes(n.action)?ve():null,o="lookupScholars"===n.action?5*Math.ceil(i/15)+3:"applyStep"===n.action?"add"===n.step?5:2:s?Math.ceil(i*l/1e3)+7:"listPendingSI"===n.action?"all"===n.pool?30:!1===n.style?3:7:i*("addBatch"===n.action?5:3)+2,a={jobId:r,status:
+"running",done:0,total:i,startedAt:Date.now(),data:null,error:null};return ye.set(r,{state:a,batch:s}),setTimeout(()=>Se(n,a,s).then(e=>Object.assign(a,{status:"done",done:a.done||i,data:e}),e=>Object.assign(a,{status:"error",error:Ue(e)})),0),{jobId:r,status:"running",
+total:i,estSec:o}}function ve(){return{info:new Map,notes:new Map,controller:new AbortController,stopped:!1,scopusFailures:0}}async function Se(e,o,a){switch(e.action){case"resolveJournal":case"listPendingSI":case"listJournalTitles":case"calibrate":return async function(e){
+const o=e=>J(e,'select[name="form[journal_id]"] option').filter(e=>!e.disabled&&/^[1-9]\d*$/.test(e.value)&&K(e));function a(e,t,n=""){const i=r(t);if(!i)throw Error("journal required");const s=o(e).filter(e=>/^\d+$/.test(i)?e.value===i:r(K(e))===i),a=I(s.map(e=>e.value)),c=
+I(s.map(e=>r(K(e))));if(1!==a.length||1!==c.length)throw Error("journal missing or ambiguous; confirm full name or ID");if(n&&c[0]!==r(n))throw Error("journal name/ID mismatch");return{journal:a[0],journalName:K(s[0])}}const l=()=>n(m.journal);function u(e){const t=e.match(
+/^\s*[\d,]+\s*\/\s*([\d,]+)\s*\/\s*[\d,]+\s*$/);return t?Number(t[1].replaceAll(",","")):null}function d(e,t,r=100){if(!["","accepted","pool","online","closed"].includes(e))throw Error("unknown list");return"/special_issue_pending/list"+(e?"/"+e:"")+
+"?authAll=true&page_limit="+r+"&form[journal_id]="+l()+"&page="+n(t)}const m=a(location.pathname.startsWith("/special_issue_pending/list")&&o(document).length?document:await s("/special_issue_pending/list"),e.journalId||e.journal,e.journalName);if("resolveJournal"===
+e.action)return m;if("listPendingSI"===e.action&&e.allPages){const f=!1===e.style?[]:(async()=>{const t=AbortSignal.timeout("all"===e.pool?2e4:6e3);for(const e of[!0,!1])try{const n=await p("online",1,e,t);if(n.rows.length)return n.rows.slice(0,100).map(({journal:e,title:t,
+section:n,online:r,published:i})=>({journal:e,title:t,section:n,online:r,published:i}))}catch(e){if(t.aborted||void 0!==e.retryAfter)break}return[]})().catch(()=>[]);async function g(e,t,n){const r=[];let i=1;for(;r.length<i;){if(i>100)throw Error("list limit exceeded");
+const s=await Promise.all(Array.from({length:i-r.length},(i,s)=>p(e,r.length+s+1,t,void 0,n)));for(const e of s)i=Math.max(i,e.last),delete e.last,r.push(e)}return r}async function h(){for(const e of[1e3,100])try{const t=new Map;for(const n of(await g("pool",!0,e)).flatMap(
+e=>e.rows))t.set(n.id,[n.id,n.title,n.state,...n.deadline?[n.deadline]:[]]);const n=new Blob([JSON.stringify([...t.values()])]).stream().pipeThrough(new CompressionStream("gzip")),r=new Uint8Array(await new Response(n).arrayBuffer());return[{kind:"pool",page:1,...m,more:!1,
+wide:!0,count:t.size,gzip:btoa(Array.from(r,e=>String.fromCharCode(e)).join(""))}]}catch(e){if(/登录|频繁/.test(e.message))throw e;if("unconfirmed journal-wide scope"===e.message)break}return g("pool")}if(void 0!==e.pool&&!["all","skip"].includes(e.pool))throw Error(
+"invalid pool scope");const b=(await Promise.all([g(""),"skip"===e.pool?[]:"all"===e.pool?h():g("pool"),g("accepted")])).flat(),y=await f;return y.length&&(b[0].onlineStyle=y),b}return p(e.kind||"",e.page||1);async function p(o,p,f,g,h){const b=["online","closed"].includes(
+o);if("calibrate"===e.action&&(!b||1!==p))throw Error("invalid calibration page");if("listPendingSI"===e.action&&b&&("online"!==o||1!==p||void 0===f))throw Error("invalid pending list");const y="listJournalTitles"===e.action,w=await s(d(o,p,h)+(y||f?"&show_all=my_journals":
+""),i,g),v=a(w,l(),m.journalName);if(w.querySelector('select[name="form[journal_id]"]').value!==v.journal)throw Error("wrong journal filter");if(y||f){const e=w.querySelector('select[name="form[journal_id]"]'),n=J(w,'a[href*="special_issue_pending/list"]').some(e=>
+/show my special issues|show only my special issues/i.test(K(e))||/^(?:closed|online|pool)\s*\(/i.test(K(e))&&"my_journals"===new URL(e.getAttribute("href"),t).searchParams.get("show_all"));if(e?.value!==l()||!n)throw Error("unconfirmed journal-wide scope")}const S=J(w,
+"table").find(e=>Array.from(e.rows[0]?.cells||[],K).includes("Special Issue Name"));if(!S)throw Error("missing SI table; verify scope");const k=Array.from(S.rows[0].cells,K),I=[],x=new Map(J(w,'select[name="form[section_id][]"] option').map(e=>[e.value,K(e)]));for(
+const e of Array.from(S.rows).slice(1)){const i=t=>e.cells[k.indexOf(t)],s=i("Special Issue Name")?.querySelector('a[href*="/special_issue/process/"]');if(!s){if(e.cells.length>1)throw Error("unrecognized SI row");continue}const a=s.getAttribute("href"),c=n(K(i("ID")));if(
+!/^\/special_issue\/process\/[1-9]\d*(?:\/(?:pool|accepted|online|closed))?$/.test(a)||a.split("/")[3]!==c||r(K(i("Journal")))!==r(m.journalName))throw Error("SI/journal mismatch");if(b){const n=e.cells[k.findIndex(e=>"Processing/Published/Rejected"===e.replace(/\s/g,""))],
+r=n?.querySelector('a[href*="/published"]')?.getAttribute("href"),a=r?new URL(r,t).searchParams.get("form[section_id]"):null;I.push({id:c,journal:l(),title:K(s),section:K(i("Section"))||x.get(a)||"",status:o,online:K(i("Online Date")),published:u(K(n))});continue}const d=J(
+i("Special Issue Name"),"sup").map(K).join(" ").match(/\d+\/\d+|\bTB[IR]\b/g)?.join(" ")||"";I.push({id:c,source:"pool"===o?"Pool":"My",journal:l(),title:K(s),status:K(i("Status")),deadline:K(i("Deadline")),state:d,path:a})}let j=p;for(const e of J(w,'a[href*="page="]')){
+const n=new URL(e.getAttribute("href"),t),r=Number(n.searchParams.get("page"));n.pathname===d(o,p).split("?")[0]&&Number.isInteger(r)&&r>j&&(j=r)}const E=j>p;if(y)return{kind:o,page:p,...m,more:E,allJournal:!0,rows:I.map(e=>({title:e.title,status:e.status}))};const P=b?I:
+I.filter(e=>"pending ge invitation"===r(e.status));if(!b)for(const e of P)c.set(e.journal+"/"+e.id,{...e,journalName:m.journalName});return{kind:o,page:p,...m,more:E,rows:P,...e.allPages?{last:j}:{}}}}(e);case"applyStep":return async function(e){const{key:t,attempt:i,step:s,
+email:o,account:a,plan:c}=e,l={key:t,attempt:i,step:s,email:o,si:e.si,plan:c};let u=!1;try{E(P(document)===a&&a===r(a),"account"),E("execute"===e.mode&&!0===e.reserved&&/^[a-f0-9]{32}$/.test(i)&&!k.has(i)&&/^[a-f0-9]{64}$/.test(c)&&n(e.journal)===e.journal&&o&&j(o)[0]===o&&(
+"create"===s?!e.si:n(e.si)===e.si),"reservation"),k.add(i);for(const[e,t]of S)t.expires<=Date.now()&&S.delete(e);for(const[e,t]of O)t.expires<=Date.now()&&O.delete(e);const t={create:D,add:H,preview:pe,send:fe,inspect:F,remove:U}[s];return E(["create","add","preview","send",
+"inspect","remove"].includes(s),"step"),{...l,...await t(e,()=>{u=!0})}}catch(e){const t=/^[a-z-]{2,40}$/.test(e.message)?e.message:"request-or-layout";return{...l,status:u?"UNKNOWN":"REVIEW",reason:t}}}(e);case"lookupScholars":case"checkScholars":case"finalCheck":{const t=
+e.rows||[e];if(!Array.isArray(t)||!t.length||t.length>60)throw Error("invalid batch");if(a??=ve(),a.stopped)throw Error("batch stopped");const n=[];try{const i="finalCheck"===e.action?t.concat(t.filter(e=>e.fallbackSi).map(e=>({...e,si:e.fallbackSi}))):t;
+return await Promise.all(i.map(async(t,i)=>{const s="lookupScholars"===e.action?await async function(e,t){const n=r(e.email);if(!n||j(n)[0]!==n)throw Error("invalid email");const{signal:i}=t.controller,s=L((await w(ke(n,h).info,Ie,i)).text),o=Q(s),a=/Overview:/i.test(o)&&j(
+o).includes(n),c=a?se(s):{};a&&(c.roles=I([...c.roles,te(s)].filter(Boolean)));const l=await f({...e,email:n},c,{},t);return{key:e.key,checkedEmail:n,si:"",state:"lookup",...l,subjects:l.subjects?.slice(0,6),susyName:c.name,susyAffiliation:c.affiliation,roles:c.roles,ethics:
+c.ethicsCards,reviewerCards:c.reviewerCards,submitted:c.submitted,reviewed:c.reviewed,rejected:c.rejected,submissions3y:c.submittedByYear?.reduce((e,t)=>e+t.count,0),rejected3y:c.rejectedPastThreeYears,notes:a?c.unknownCard?["卡片待核"]:[]:["SuSy 身份待核"]}}(t,a):await v({
+siId:e.siId,...t},"checkScholars"===e.action,a,e.screening,"eb"!==e.role||"finalCheck"===e.action);return n[i]=s,o&&o.done++,s}))}catch(e){if(a.stopped=!0,a.controller.abort(),o&&n[0]){let e=1;for(;n[e];)e++;o.partial=n.slice(0,e)}throw e}finally{a.info.clear(
+)}}case"addBatch":return async function({rows:e,batchId:t,goal:i},o){const a="dry-run"===e?.[0]?.mode;if(!Array.isArray(e)||!e.length||e.length>60||!Number.isInteger(i)||i<1||i>e.length||new Set(e.map(e=>r(e.email))).size!==e.length||e.some(e=>!e.key||(a?"dry-run"!==e.mode:
+"execute"!==e.mode||!0!==e.reserved)))throw Error("invalid execution batch");const c=[],l=new Set,u=new Set(e.flatMap(e=>e.fallback?[e.attempt,e.fallback.attempt]:[e.attempt])),d=new Set,m=new Set,p=new Map,f=new Map;async function g(e,t){if("Pool"!==t.source)return;const r=
+n(t.siId);f.has(r)||f.set(r,G({journal:n(e.journalId),account:e.account},"id",r).then(({rows:e})=>e.some(e=>e.si===r&&"pending ge invitation"===e.status)?"":"si-unavailable",()=>"request"));const i=await f.get(r);return i&&{key:e.key,si:r,attempt:t.attempt,status:"REVIEW",
+reason:i}}async function h(e){if(!await g(e[0],e[0]))for(const t of e){const e=ge(n(t.journalId),n(t.siId),r(t.email)),i=t.account?await $(e,t.account):await s(e);p.set(t.attempt,i);const{ethicsCards:o}=ee(i);if(o.length||te(i))return m.add(t.key),u.delete(t.attempt),
+void c.push({key:t.key,attempt:t.attempt,si:t.siId,status:"REVIEW",reason:"blocked",blocked:!0,ethics:o,notes:o.length?[]:["EBM"]})}}e:for(const t of e)try{if(m.has(t.key)||d.size>=i&&!d.has(t.key))continue;if(!p.has(t.attempt)){const n=e.filter(e=>e.key===t.key&&!l.has(
+e.siId));if(n.length>1){try{await h(n)}catch{u.delete(t.attempt),c.push({key:t.key,attempt:t.attempt,si:t.siId,status:"REVIEW",reason:"request"});break e}if(m.has(t.key))continue}}for(const e of[t,t.fallback]){if(!e||l.has(e.siId))continue;const n=await g(t,e)||await he({
+...t,siId:e.siId,source:e.source,attempt:e.attempt},void 0,p.get(e.attempt));if(u.delete(n.attempt),c.push(n),"UNKNOWN"===n.status||["request","csrf","journal","email","already-attempted","not-reserved"].includes(n.reason))break e;if("CONFIRMED"===n.status&&d.add(t.key),(
+n.ethics?.length||n.notes?.includes("EBM"))&&m.add(t.key),"REVIEW"!==n.status||n.blocked||n.fieldError||n.missing||n.ethics?.length)break;if("si-unavailable"===n.reason||n.siUnavailable)l.add(n.si);else if("form-error"!==n.reason)break}}finally{p.delete(t.attempt),o&&
+o.done++}return{batchId:t,receipts:c,unused:[...u]}}(e,o);case"addGuestEditor":return he(e);default:throw Error("unsupported action")}}document.addEventListener("SusyGE",async e=>{if(e.target!==document||"string"!=typeof e.detail||e.detail.length>262144)return;let t,n;try{t=
+JSON.parse(e.detail)}catch{return}if(/^[a-z0-9-]{8,64}$/i.test(t?.id||"")){try{n={ok:!0,data:await we(t)}}catch(e){n={ok:!1,error:Ue(e)}}document.dispatchEvent(new CustomEvent("SusyGE:"+t.id,{detail:JSON.stringify(n)}))}})}(),!globalThis.__GE_SCREEN_TEST__&&!GM_getValue(
+"isUserNameMatch",!1))return;const n=()=>{"loading"===document.readyState?document.addEventListener("DOMContentLoaded",tt,{once:!0}):tt()};"susy.mdpi.com"===location.hostname&&t(window).on("hashchange",n),n()}}catch(e){console.error(
+"[SuSy GE Invitation Screener] Initialization failed.",e)}}();
