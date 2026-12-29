@@ -1,18 +1,11 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "skills": {
     "susy-ge-invite": {
-      "version": "0.0.1",
-      "updated": "2026-12-25",
+      "version": "0.0.3",
+      "minProtocol": 2,
       "zip": "susy-ge-invite.zip",
-      "sha256": "fb6a2a664f3e54af7bae4a7e2c9c682747882d889f60061be28cc3e68fd8bd38",
-      "files": [
-        "SKILL.md",
-        "references/si-matching-and-naming.md",
-        "scripts/ge.py"
-      ],
-      "description": "SuSy scholar lookup, GE/EB screening and reviewed Excel actions for SI creation, GE addition and confirmed invitations via SusyModifier.",
-      "bytes": 76936
+      "sha256": "852de5c48e29056863582537326b09ddf132f270800cb2676ba5edb985cb3158"
     }
   }
 }
