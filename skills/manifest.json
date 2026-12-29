@@ -2,10 +2,10 @@
   "schemaVersion": 2,
   "skills": {
     "susy-ge-invite": {
-      "version": "0.0.3",
+      "version": "26.12.29",
       "minProtocol": 2,
       "zip": "susy-ge-invite.zip",
-      "sha256": "852de5c48e29056863582537326b09ddf132f270800cb2676ba5edb985cb3158"
+      "sha256": "7a2d25c4b5d699be44272a082d7e944ad4cb770603beebf89bb3ab2092d4cf0c"
     }
   }
 }
